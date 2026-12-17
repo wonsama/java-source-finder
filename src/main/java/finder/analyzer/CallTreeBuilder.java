@@ -29,6 +29,7 @@ import finder.resolver.TypeResolver;
 import finder.resolver.TypeResolver.ResolvedCallTarget;
 import finder.resolver.TypeResolver.Scope;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,7 @@ public final class CallTreeBuilder {
     private final ProjectIndex index;
     private final TypeResolver typeResolver;
     private final int maxDepth;
+    private final Map<MethodKey, List<DirectEdge>> directEdgesCache = new HashMap<>();
 
     public CallTreeBuilder(ProjectIndex index, int maxDepth) {
         this.index = index;
@@ -73,30 +75,16 @@ public final class CallTreeBuilder {
             return List.of();
         }
 
-        Scope rootScope = new Scope(null);
-        for (ParamInfo param : method.parameters()) {
-            rootScope.define(param.name(), param.type());
+        List<DirectEdge> directEdges = directEdgesCache.computeIfAbsent(
+                method.key(), k -> scanDirectEdges(ownerClass, method));
+        if (directEdges.isEmpty()) {
+            return List.of();
         }
 
-        Map<EdgeKey, EdgeAccumulator> edgeMap = new LinkedHashMap<>();
-        MethodBodyScanner scanner = new MethodBodyScanner(
-                ownerClass,
-                method.compilationUnit(),
-                method.sourcePositions(),
-                edgeMap);
-        scanner.scan(method.astNode().getBody(), rootScope);
-
-        List<EdgeAccumulator> orderedEdges = new ArrayList<>(edgeMap.values());
-        orderedEdges.sort((a, b) -> {
-            long lineA = a.lines.isEmpty() ? Long.MAX_VALUE : a.lines.first();
-            long lineB = b.lines.isEmpty() ? Long.MAX_VALUE : b.lines.first();
-            return Long.compare(lineA, lineB);
-        });
-
-        List<CallNode> children = new ArrayList<>();
-        for (EdgeAccumulator acc : orderedEdges) {
-            ResolvedCallTarget target = acc.target;
-            List<Long> lines = new ArrayList<>(acc.lines);
+        List<CallNode> children = new ArrayList<>(directEdges.size());
+        for (DirectEdge edge : directEdges) {
+            ResolvedCallTarget target = edge.target();
+            List<Long> lines = edge.lines();
 
             MethodInfo targetMethod = target.targetMethod();
             MethodKey targetKey = targetMethod != null
@@ -129,6 +117,41 @@ public final class CallTreeBuilder {
                     nested));
         }
         return children;
+    }
+
+    private List<DirectEdge> scanDirectEdges(ClassInfo ownerClass, MethodInfo method) {
+        Scope rootScope = new Scope(null);
+        for (ParamInfo param : method.parameters()) {
+            rootScope.define(param.name(), param.type());
+        }
+
+        Map<EdgeKey, EdgeAccumulator> edgeMap = new LinkedHashMap<>();
+        MethodBodyScanner scanner = new MethodBodyScanner(
+                ownerClass,
+                method.compilationUnit(),
+                method.sourcePositions(),
+                edgeMap);
+        scanner.scan(method.astNode().getBody(), rootScope);
+
+        if (edgeMap.isEmpty()) {
+            return List.of();
+        }
+
+        List<EdgeAccumulator> orderedEdges = new ArrayList<>(edgeMap.values());
+        orderedEdges.sort((a, b) -> {
+            long lineA = a.lines.isEmpty() ? Long.MAX_VALUE : a.lines.first();
+            long lineB = b.lines.isEmpty() ? Long.MAX_VALUE : b.lines.first();
+            return Long.compare(lineA, lineB);
+        });
+
+        List<DirectEdge> result = new ArrayList<>(orderedEdges.size());
+        for (EdgeAccumulator acc : orderedEdges) {
+            result.add(new DirectEdge(acc.target, List.copyOf(acc.lines)));
+        }
+        return List.copyOf(result);
+    }
+
+    private record DirectEdge(ResolvedCallTarget target, List<Long> lines) {
     }
 
     private record EdgeKey(

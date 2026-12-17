@@ -1,13 +1,13 @@
 package finder.index;
 
 import finder.model.ClassInfo;
-import finder.model.FieldInfo;
 import finder.model.MethodInfo;
 import finder.model.MethodKey;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,6 +22,8 @@ public final class ProjectIndex {
     private final Map<String, List<ClassInfo>> classesBySimpleName;
     private final Map<String, List<String>> directSubtypes;
     private final Map<MethodKey, MethodInfo> methodsByKey;
+    private final Map<String, List<ClassInfo>> concreteSubtypesCache = new HashMap<>();
+    private final Map<String, Map<String, Optional<ClassInfo>>> typeResolutionCache = new HashMap<>();
 
     public ProjectIndex(
             String basePackage,
@@ -193,6 +195,19 @@ public final class ProjectIndex {
             return Optional.empty();
         }
 
+        Map<String, Optional<ClassInfo>> perContext = typeResolutionCache.computeIfAbsent(
+                contextClass.getFqn(), k -> new HashMap<>());
+        Optional<ClassInfo> cached = perContext.get(rawTypeName);
+        if (cached != null) {
+            return cached;
+        }
+
+        Optional<ClassInfo> resolved = computeResolveTypeName(rawTypeName, contextClass);
+        perContext.put(rawTypeName, resolved);
+        return resolved;
+    }
+
+    private Optional<ClassInfo> computeResolveTypeName(String rawTypeName, ClassInfo contextClass) {
         // 2. Same class or nested class inside contextClass / enclosing chain
         String currentFqn = contextClass.getFqn();
         while (currentFqn != null) {
@@ -252,44 +267,18 @@ public final class ProjectIndex {
         return Optional.empty();
     }
 
-    public FieldInfo findFieldInHierarchy(ClassInfo startClass, String fieldName) {
-        if (startClass == null || fieldName == null) {
-            return null;
-        }
-        Set<String> visited = new LinkedHashSet<>();
-        Deque<ClassInfo> queue = new ArrayDeque<>();
-        queue.add(startClass);
-
-        while (!queue.isEmpty()) {
-            ClassInfo current = queue.poll();
-            if (!visited.add(current.getFqn())) {
-                continue;
-            }
-            FieldInfo field = current.getField(fieldName);
-            if (field != null) {
-                return field;
-            }
-            if (current.getResolvedSuperClassFqn() != null) {
-                ClassInfo sup = classesByFqn.get(current.getResolvedSuperClassFqn());
-                if (sup != null) {
-                    queue.add(sup);
-                }
-            }
-            for (String ifaceFqn : current.getResolvedInterfaceFqns()) {
-                ClassInfo iface = classesByFqn.get(ifaceFqn);
-                if (iface != null) {
-                    queue.add(iface);
-                }
-            }
-        }
-        return null;
+    public List<ClassInfo> findConcreteSubtypes(String typeFqn) {
+        return concreteSubtypesCache.computeIfAbsent(typeFqn, this::computeConcreteSubtypes);
     }
 
-    public List<ClassInfo> findConcreteSubtypes(String typeFqn) {
+    private List<ClassInfo> computeConcreteSubtypes(String typeFqn) {
+        List<String> direct = directSubtypes.get(typeFqn);
+        if (direct == null || direct.isEmpty()) {
+            return List.of();
+        }
         List<ClassInfo> result = new ArrayList<>();
         Set<String> visited = new LinkedHashSet<>();
-        Deque<String> queue = new ArrayDeque<>();
-        queue.addAll(directSubtypes.getOrDefault(typeFqn, List.of()));
+        Deque<String> queue = new ArrayDeque<>(direct);
 
         while (!queue.isEmpty()) {
             String subFqn = queue.poll();
@@ -303,9 +292,12 @@ public final class ProjectIndex {
             if (!sub.isInterface() && !sub.isAbstract()) {
                 result.add(sub);
             }
-            queue.addAll(directSubtypes.getOrDefault(subFqn, List.of()));
+            List<String> next = directSubtypes.get(subFqn);
+            if (next != null) {
+                queue.addAll(next);
+            }
         }
-        return result;
+        return List.copyOf(result);
     }
 
     public List<ClassInfo> findAllSubtypes(String typeFqn) {

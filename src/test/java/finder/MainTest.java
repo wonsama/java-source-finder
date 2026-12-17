@@ -18,6 +18,7 @@ public final class MainTest {
     public static void main(String[] args) throws Exception {
         testRuntimeIsJdk17();
         testIniParsingAndErrorHandling();
+        testWindowsPathHandlingAndSymlinkSourceRoot();
         testUncompiledSourcesFullScenario();
         testOverloadSelectionAndAmbiguity();
         testSimpleClassNameAmbiguityAndFqn();
@@ -84,6 +85,77 @@ public final class MainTest {
                 assert e.getMessage().contains("unknown.key");
             }
             assert unknownThrew : "Expected error for unknown INI key";
+        } finally {
+            deleteRecursively(tempDir);
+        }
+    }
+
+    private static void testWindowsPathHandlingAndSymlinkSourceRoot() throws IOException {
+        Path tempDir = Files.createTempDirectory("jsf-test-winpath-");
+        try {
+            Path realSrcDir = tempDir.resolve("src/nested");
+            writeSource(realSrcDir, "com/win/Demo.java", """
+                    package com.win;
+                    public class Demo {
+                        public void entry() { helper(); }
+                        private void helper() {}
+                    }
+                    """);
+
+            // 1. Windows-style backslash relative paths should work even on macOS/Linux
+            Path winRelIni = writeIni(tempDir, """
+                    [finder]
+                    source.root = src\\nested
+                    base.package = com.win
+                    start.class = Demo
+                    start.method = entry
+                    output.file = out\\sub\\result.json
+                    """);
+            FinderConfig relCfg = FinderConfig.loadFromFile(winRelIni);
+            assert relCfg.sourceRoot().equals(realSrcDir.toAbsolutePath().normalize());
+            assert relCfg.outputPath().equals(tempDir.resolve("out/sub/result.json").toAbsolutePath().normalize());
+            CallTreeResult relTree = new JavaSourceFinder().analyze(relCfg).tree();
+            assert relTree.root().filePath().equals("com/win/Demo.java");
+            assert findCall(relTree.calls(), "com.win.Demo", "helper") != null;
+
+            // 2. Windows drive absolute path on non-Windows OS should give clear guidance
+            if (java.io.File.separatorChar != '\\') {
+                Path winAbsIni = tempDir.resolve("win-abs.ini");
+                Files.writeString(winAbsIni, """
+                        [finder]
+                        source.root = C:\\work\\demo\\src\\main\\java
+                        base.package = com.win
+                        start.class = Demo
+                        start.method = entry
+                        """, StandardCharsets.UTF_8);
+                boolean threwWinDrive = false;
+                try {
+                    FinderConfig.loadFromFile(winAbsIni);
+                } catch (IllegalArgumentException e) {
+                    threwWinDrive = true;
+                    assert e.getMessage().contains("Windows 전용 경로") : "Unexpected msg: " + e.getMessage();
+                }
+                assert threwWinDrive : "Expected clear error for Windows drive path on POSIX OS";
+            }
+
+            // 3. Symlinked sourceRoot should relativize safely without IllegalArgumentException
+            Path linkSrc = tempDir.resolve("src-link");
+            try {
+                Files.createSymbolicLink(linkSrc, realSrcDir);
+                Path symIni = tempDir.resolve("symlink.ini");
+                Files.writeString(symIni, """
+                        [finder]
+                        source.root = src-link
+                        base.package = com.win
+                        start.class = Demo
+                        start.method = entry
+                        """, StandardCharsets.UTF_8);
+                CallTreeResult symTree = new JavaSourceFinder().analyze(FinderConfig.loadFromFile(symIni)).tree();
+                assert symTree.root().filePath().equals("com/win/Demo.java")
+                        : "Unexpected symlink relativePath: " + symTree.root().filePath();
+            } catch (UnsupportedOperationException | IOException ignored) {
+                // Skip symlink sub-check if OS/permissions disallow symlinks
+            }
         } finally {
             deleteRecursively(tempDir);
         }

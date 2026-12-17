@@ -51,6 +51,8 @@ max.depth = 50
 
 ## 빌드 및 실행
 
+### macOS / Linux (`make`)
+
 ```bash
 # JDK 17 확인
 make check-jdk
@@ -74,6 +76,21 @@ make minify-html
 # 빌드 산출물 정리
 make clean
 ```
+
+### Windows (`scripts\*.bat`)
+
+```bat
+:: 컴파일 및 JAR 생성 (build\java-source-finder.jar)
+scripts\build.bat
+
+:: settings.ini 기반으로 실행 (JAR 미존재 시 자동 빌드)
+scripts\run.bat
+
+:: 테스트 실행
+scripts\test.bat
+```
+
+> `settings.ini`에서 `source.root = C:\work\demo\src\main\java`처럼 단일 백슬래시 경로를 그대로 사용할 수 있으며, `src\main\java` 형태의 상대 경로는 macOS/Linux에서도 자동으로 `/`로 정규화되어 동작합니다.
 
 ## HTML 트리 뷰어 (`html/jsf.html` / `html/jsf.min.html`)
 
@@ -102,6 +119,9 @@ make clean
 │   ├── jsf.js   / jsf.min.js           # Icicle Canvas, 트리 동기화, 복사 기능
 │   └── jsf.svg  / jsf.min.svg          # Google Material Symbols SVG 스프라이트
 ├── scripts/
+│   ├── build.bat                       # Windows 빌드/JAR 패키징 스크립트
+│   ├── run.bat                         # Windows 실행 스크립트
+│   ├── test.bat                        # Windows 테스트 스크립트
 │   └── minify.py                       # 무의존성 Python 3 압축 스크립트
 └── src/
     ├── main/java/finder/

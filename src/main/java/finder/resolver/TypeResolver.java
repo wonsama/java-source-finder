@@ -171,21 +171,23 @@ public final class TypeResolver {
     }
 
     private TypeRef inferMemberSelectType(MemberSelectTree select, ClassInfo contextClass, Scope scope) {
-        // Could be a qualified class name like com.example.Foo or Outer.Inner
-        String fullText = select.toString();
-        Optional<ClassInfo> asClass = index.resolveTypeName(fullText, contextClass);
-        if (asClass.isPresent()) {
-            return new TypeRef(asClass.get().getFqn(), List.of(), 0);
-        }
-
         ExpressionTree receiver = select.getExpression();
         String memberName = select.getIdentifier().toString();
 
         // Outer.this
-        if ("this".equals(memberName)) {
+        if ("this".equals(memberName) && isStaticNameChain(receiver)) {
             Optional<ClassInfo> outer = index.resolveTypeName(receiver.toString(), contextClass);
             if (outer.isPresent()) {
                 return new TypeRef(outer.get().getFqn(), List.of(), 0);
+            }
+        }
+
+        // Only stringify select when it could be a qualified class name (e.g. com.example.Foo or Outer.Inner)
+        if (isStaticNameChain(receiver)) {
+            String fullText = select.toString();
+            Optional<ClassInfo> asClass = index.resolveTypeName(fullText, contextClass);
+            if (asClass.isPresent()) {
+                return new TypeRef(asClass.get().getFqn(), List.of(), 0);
             }
         }
 
@@ -198,6 +200,18 @@ public final class TypeResolver {
             }
         }
         return TypeRef.UNKNOWN;
+    }
+
+    private static boolean isStaticNameChain(ExpressionTree expr) {
+        ExpressionTree cur = expr;
+        while (cur instanceof MemberSelectTree ms) {
+            cur = ms.getExpression();
+        }
+        if (cur instanceof IdentifierTree id) {
+            String name = id.getName().toString();
+            return !"this".equals(name) && !"super".equals(name);
+        }
+        return false;
     }
 
     private TypeRef inferMethodInvocationReturnType(
@@ -283,6 +297,11 @@ public final class TypeResolver {
     private FieldLookup findFieldWithOwnerInHierarchy(ClassInfo startClass, String fieldName) {
         if (startClass == null || fieldName == null) {
             return null;
+        }
+        // Fast-path: no resolved hierarchy inside basePackage
+        if (startClass.getResolvedSuperClassFqn() == null && startClass.getResolvedInterfaceFqns().isEmpty()) {
+            FieldInfo direct = startClass.getField(fieldName);
+            return direct != null ? new FieldLookup(startClass, direct) : null;
         }
         Set<String> visited = new LinkedHashSet<>();
         Deque<ClassInfo> queue = new ArrayDeque<>();
@@ -671,6 +690,10 @@ public final class TypeResolver {
         if (startClass == null) {
             return Optional.empty();
         }
+        // Fast-path: no resolved hierarchy inside basePackage
+        if (startClass.getResolvedSuperClassFqn() == null && startClass.getResolvedInterfaceFqns().isEmpty()) {
+            return selectBestOverload(startClass.getMethodsByName(methodName), args, contextClass, scope);
+        }
         Set<String> visited = new LinkedHashSet<>();
         Deque<ClassInfo> queue = new ArrayDeque<>();
         queue.add(startClass);
@@ -707,6 +730,14 @@ public final class TypeResolver {
             int arity
     ) {
         if (startClass == null) {
+            return Optional.empty();
+        }
+        if (startClass.getResolvedSuperClassFqn() == null && startClass.getResolvedInterfaceFqns().isEmpty()) {
+            for (MethodInfo m : startClass.getMethodsByName(methodName)) {
+                if (m.matchesArity(arity)) {
+                    return Optional.of(m);
+                }
+            }
             return Optional.empty();
         }
         Set<String> visited = new LinkedHashSet<>();

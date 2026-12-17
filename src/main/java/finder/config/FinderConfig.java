@@ -1,5 +1,6 @@
 package finder.config;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -170,11 +171,39 @@ public record FinderConfig(
     }
 
     private static Path resolvePath(Path baseDir, String rawPath) {
-        Path p = Paths.get(rawPath);
+        boolean isWindows = File.separatorChar == '\\';
+        String candidate = rawPath;
+
+        if (!isWindows) {
+            if (isWindowsAbsolutePath(candidate)) {
+                throw new IllegalArgumentException(
+                        "Windows 전용 경로는 현재 OS에서 사용할 수 없습니다: " + rawPath
+                                + " (현재 OS에 맞는 경로 또는 상대 경로를 사용해 주세요.)"
+                );
+            }
+            // Allow Windows-style relative separators (e.g. src\main\java) on macOS/Linux
+            candidate = candidate.replace('\\', '/');
+        }
+
+        Path p = Paths.get(candidate);
         if (p.isAbsolute()) {
             return p.normalize();
         }
         return baseDir.resolve(p).normalize();
+    }
+
+    static boolean isWindowsAbsolutePath(String path) {
+        if (path == null || path.length() < 2) {
+            return false;
+        }
+        // Drive letter path: C:\... or C:/... or C:
+        char first = path.charAt(0);
+        boolean isDriveLetter = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z');
+        if (isDriveLetter && path.charAt(1) == ':') {
+            return path.length() == 2 || path.charAt(2) == '\\' || path.charAt(2) == '/';
+        }
+        // UNC path: \\server\share
+        return path.startsWith("\\\\");
     }
 
     private static int parsePositiveInt(String val, String key) {

@@ -48,7 +48,9 @@
     focusOnly: false,
     icicleScrollY: 0,
     icicleContentHeight: 0,
-    icicleHitRects: [],
+    icicleHitRows: new Map(),
+    icicleRafId: 0,
+    searchDebounceId: 0,
     inlineIconsActive: false,
     paletteCache: null,
     toastTimer: null
@@ -329,6 +331,7 @@
         packageGroup: "",
         groupIndex: 0,
         methodName: raw.toMethod || "",
+        searchText: (cls + "." + (raw.toMethod || "")).toLowerCase(),
         signature: (raw.toMethod || "") + "()",
         fromClass: raw.fromClass || "",
         fromMethod: raw.fromMethod || "",
@@ -377,6 +380,7 @@
       packageGroup: "",
       groupIndex: 0,
       methodName: data.root.methodName || "",
+      searchText: (rootClass + "." + (data.root.methodName || "")).toLowerCase(),
       signature: data.root.signature || ((data.root.methodName || "") + "()"),
       fromClass: null,
       fromMethod: null,
@@ -693,14 +697,22 @@
     recomputeSelectionSets();
 
     // Ensure all ancestors are expanded so the selected node is visible in the tree
+    let expandedChanged = false;
     let cur = state.selectedNode ? state.selectedNode.parent : null;
     while (cur) {
-      state.expandedIds.add(cur.id);
+      if (!state.expandedIds.has(cur.id)) {
+        state.expandedIds.add(cur.id);
+        expandedChanged = true;
+      }
       cur = cur.parent;
     }
 
-    renderIcicle();
-    renderTree();
+    scheduleIcicleRender();
+    if (expandedChanged || state.focusOnly) {
+      renderTree();
+    } else {
+      updateTreeVisualStates();
+    }
     renderInspector();
 
     if (opts.scrollTree && state.selectedNode) {
@@ -755,8 +767,8 @@
       chip.addEventListener("click", function () {
         state.activePackage = state.activePackage === g.name ? null : g.name;
         renderPackageLegend();
-        renderIcicle();
-        renderTree();
+        scheduleIcicleRender();
+        updateTreeVisualStates();
       });
       dom.packageLegend.appendChild(chip);
     }
@@ -765,20 +777,26 @@
   /* --------------------------------------------------------------------------
      Top Pane: Icicle / Flame Call Map (HiDPI HTML Canvas)
      -------------------------------------------------------------------------- */
-  function clipCanvasText(ctx, text, maxW) {
-    if (maxW <= 8) return "";
-    if (ctx.measureText(text).width <= maxW) return text;
-    let lo = 0;
-    let hi = text.length;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (ctx.measureText(text.slice(0, mid) + "…").width <= maxW) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return lo > 0 ? text.slice(0, lo) + "…" : "";
+  const ICICLE_PAD_X = 10;
+  const ICICLE_PAD_Y = 10;
+  const ICICLE_ROW_H = 30;
+  const ICICLE_ROW_GAP = 3;
+  const ICICLE_ROW_PITCH = ICICLE_ROW_H + ICICLE_ROW_GAP;
+
+  function clipMonospaceText(text, maxW, charW) {
+    if (maxW <= 8 || charW <= 0) return "";
+    const maxChars = Math.floor(maxW / charW);
+    if (maxChars <= 0) return "";
+    if (text.length <= maxChars) return text;
+    return maxChars <= 1 ? "…" : text.slice(0, maxChars - 1) + "…";
+  }
+
+  function scheduleIcicleRender() {
+    if (state.icicleRafId) return;
+    state.icicleRafId = window.requestAnimationFrame(function () {
+      state.icicleRafId = 0;
+      renderIcicle();
+    });
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -816,30 +834,34 @@
     const baseDepth = zoomNode.depth;
     const levels = (zoomNode.visibleMaxDepth - baseDepth) + 1;
 
-    const padX = 10;
-    const padY = 10;
-    const rowH = 30;
-    const rowGap = 3;
-    const totalHeight = padY * 2 + levels * (rowH + rowGap);
+    const totalHeight = ICICLE_PAD_Y * 2 + levels * ICICLE_ROW_PITCH;
     state.icicleContentHeight = totalHeight;
 
     const maxScroll = Math.max(0, totalHeight - h);
     if (state.icicleScrollY > maxScroll) state.icicleScrollY = maxScroll;
     if (state.icicleScrollY < 0) state.icicleScrollY = 0;
 
-    const hitRects = [];
-    const availRootW = Math.max(40, w - padX * 2);
+    const hitRows = new Map();
+    const availRootW = Math.max(40, w - ICICLE_PAD_X * 2);
     const monoFont = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+    const fontMethod = "600 11px " + monoFont;
+    const fontClass = "10px " + monoFont;
+
+    // Measure monospace character width once per frame for O(1) clipping
+    ctx.font = fontMethod;
+    const charWMethod = ctx.measureText("M").width || 6.6;
+    ctx.font = fontClass;
+    const charWClass = ctx.measureText("M").width || 6.0;
 
     function drawNode(node, x, width) {
       if (width < 1.2 || node.visibleSubtreeSize <= 0) return;
       const relDepth = node.depth - baseDepth;
-      const y = padY + relDepth * (rowH + rowGap) - state.icicleScrollY;
+      const y = ICICLE_PAD_Y + relDepth * ICICLE_ROW_PITCH - state.icicleScrollY;
 
       // Viewport vertical culling
       if (y > h) return;
 
-      if (y + rowH >= 0) {
+      if (y + ICICLE_ROW_H >= 0) {
         const vState = getNodeVisualState(node);
         const gPal = pal.groups[node.groupIndex];
         const isHovered = state.hoveredNode && state.hoveredNode.id === node.id;
@@ -874,14 +896,14 @@
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        roundRectPath(ctx, x, y, drawW, rowH, 4);
+        roundRectPath(ctx, x, y, drawW, ICICLE_ROW_H, 4);
         ctx.fillStyle = fillColor;
         ctx.fill();
 
         // Left group accent stripe for non-current readable bars
         if (drawW >= 8 && vState !== "current") {
           ctx.fillStyle = node.recursive ? pal.danger : (node.truncated ? pal.warn : gPal.t300);
-          ctx.fillRect(x, y + 2, 3, rowH - 4);
+          ctx.fillRect(x, y + 2, 3, ICICLE_ROW_H - 4);
         }
 
         // Border / Focus Ring
@@ -893,24 +915,29 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Labels (only when bar is wide enough to read cleanly)
+        // Labels (O(1) monospace slice, only when wide enough to read)
         if (drawW >= 38) {
           const textX = x + (vState === "current" ? 6 : 8);
           const maxTextW = drawW - 12;
           const suffix = node.recursive ? " ↻" : (node.truncated ? " …" : "");
 
           ctx.fillStyle = textColor;
-          ctx.font = "600 11px " + monoFont;
-          ctx.fillText(clipCanvasText(ctx, node.methodName + suffix, maxTextW), textX, y + 13);
+          ctx.font = fontMethod;
+          ctx.fillText(clipMonospaceText(node.methodName + suffix, maxTextW, charWMethod), textX, y + 13);
 
           ctx.fillStyle = subColor;
           ctx.globalAlpha = alpha * (vState === "current" ? 0.85 : 0.9);
-          ctx.font = "10px " + monoFont;
-          ctx.fillText(clipCanvasText(ctx, node.simpleClass, maxTextW), textX, y + 25);
+          ctx.font = fontClass;
+          ctx.fillText(clipMonospaceText(node.simpleClass, maxTextW, charWClass), textX, y + 25);
         }
         ctx.restore();
 
-        hitRects.push({ x: x, y: y, w: drawW, h: rowH, node: node });
+        let bucket = hitRows.get(relDepth);
+        if (!bucket) {
+          bucket = [];
+          hitRows.set(relDepth, bucket);
+        }
+        bucket.push({ x: x, x2: x + drawW, node: node });
       }
 
       if (node.visibleDirectChildren > 0) {
@@ -931,8 +958,8 @@
       }
     }
 
-    drawNode(zoomNode, padX, availRootW);
-    state.icicleHitRects = hitRects;
+    drawNode(zoomNode, ICICLE_PAD_X, availRootW);
+    state.icicleHitRows = hitRows;
 
     // Subtle vertical scrollbar indicator if content overflows
     if (totalHeight > h) {
@@ -946,9 +973,26 @@
   }
 
   function hitTestIcicle(mx, my) {
-    for (let i = state.icicleHitRects.length - 1; i >= 0; i--) {
-      const r = state.icicleHitRects[i];
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+    const contentY = my + state.icicleScrollY - ICICLE_PAD_Y;
+    if (contentY < 0) return null;
+    const relDepth = Math.floor(contentY / ICICLE_ROW_PITCH);
+    const offsetInRow = contentY - relDepth * ICICLE_ROW_PITCH;
+    if (offsetInRow > ICICLE_ROW_H) return null;
+
+    const bucket = state.icicleHitRows.get(relDepth);
+    if (!bucket || bucket.length === 0) return null;
+
+    // Binary search by sorted x coordinate within the row
+    let lo = 0;
+    let hi = bucket.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const r = bucket[mid];
+      if (mx < r.x) {
+        hi = mid - 1;
+      } else if (mx > r.x2) {
+        lo = mid + 1;
+      } else {
         return r.node;
       }
     }
@@ -1051,23 +1095,12 @@
       row.style.setProperty("--row-300", "var(--g" + gIdx + "-300)");
       row.style.setProperty("--row-text-300", "var(--g" + gIdx + "-text-300)");
 
-      // Expand/collapse toggle
+      // Expand/collapse toggle (handled via event delegation on treeContainer)
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "tree-toggle" + (hasChildren ? "" : " leaf");
       toggle.title = isExpanded ? "접기" : "펼치기";
       toggle.appendChild(createIconSvg(isExpanded ? "icon-chevron-down" : "icon-chevron-right"));
-      if (hasChildren) {
-        toggle.addEventListener("click", function (ev) {
-          ev.stopPropagation();
-          if (state.expandedIds.has(node.id)) {
-            state.expandedIds.delete(node.id);
-          } else {
-            state.expandedIds.add(node.id);
-          }
-          renderTree();
-        });
-      }
       row.appendChild(toggle);
 
       // Group color accent bar
@@ -1132,22 +1165,6 @@
         row.appendChild(linesSpan);
       }
 
-      row.addEventListener("click", function () {
-        selectNode(node, { scrollTree: false });
-      });
-
-      row.addEventListener("dblclick", function () {
-        if (hasChildren) {
-          if (state.expandedIds.has(node.id)) {
-            state.expandedIds.delete(node.id);
-          } else {
-            state.expandedIds.add(node.id);
-          }
-          renderTree();
-        }
-        setZoomRoot(node);
-      });
-
       frag.appendChild(row);
 
       if (hasChildren && isExpanded) {
@@ -1161,6 +1178,21 @@
     dom.treeContainer.innerHTML = "";
     dom.treeContainer.appendChild(frag);
     dom.treeCount.textContent = "(" + visibleCount.toLocaleString() + " / " + state.visibleNodeCount.toLocaleString() + ")";
+  }
+
+  function updateTreeVisualStates() {
+    if (!state.root) return;
+    const rows = dom.treeContainer.children;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const id = Number(row.getAttribute("data-node-id"));
+      const node = state.nodeById.get(id);
+      if (!node) continue;
+      const nextState = getNodeVisualState(node);
+      if (row.getAttribute("data-state") !== nextState) {
+        row.setAttribute("data-state", nextState);
+      }
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -1368,8 +1400,7 @@
     for (let i = 0; i < state.allNodes.length; i++) {
       const n = state.allNodes[i];
       if (isNodeOrAncestorHidden(n)) continue;
-      const hay = (n.className + "." + n.methodName).toLowerCase();
-      if (hay.indexOf(q) >= 0) {
+      if (n.searchText.indexOf(q) >= 0) {
         state.searchMatchIds.add(n.id);
         let p = n.parent;
         while (p) {
@@ -1418,7 +1449,7 @@
       function onMove(e) {
         const nextH = Math.max(140, Math.min(wbRect.height - 180, e.clientY - wbRect.top));
         dom.iciclePane.style.height = nextH + "px";
-        renderIcicle();
+        scheduleIcicleRender();
       }
       function onUp() {
         dom.resizerH.classList.remove("dragging");
@@ -1554,11 +1585,61 @@
       renderTree();
     });
 
-    // Search
+    // Delegated Tree Container Interactions (2 listeners total instead of 3 per row)
+    dom.treeContainer.addEventListener("click", function (ev) {
+      if (!state.root) return;
+      const toggleBtn = ev.target.closest(".tree-toggle");
+      const row = ev.target.closest(".tree-row");
+      if (!row) return;
+      const node = state.nodeById.get(Number(row.getAttribute("data-node-id")));
+      if (!node) return;
+
+      if (toggleBtn && !toggleBtn.classList.contains("leaf")) {
+        if (state.expandedIds.has(node.id)) {
+          state.expandedIds.delete(node.id);
+        } else {
+          state.expandedIds.add(node.id);
+        }
+        renderTree();
+        return;
+      }
+      selectNode(node, { scrollTree: false });
+    });
+
+    dom.treeContainer.addEventListener("dblclick", function (ev) {
+      if (!state.root) return;
+      if (ev.target.closest(".tree-toggle")) return;
+      const row = ev.target.closest(".tree-row");
+      if (!row) return;
+      const node = state.nodeById.get(Number(row.getAttribute("data-node-id")));
+      if (!node) return;
+
+      if (node.visibleDirectChildren > 0) {
+        if (state.expandedIds.has(node.id)) {
+          state.expandedIds.delete(node.id);
+        } else {
+          state.expandedIds.add(node.id);
+        }
+        renderTree();
+      }
+      setZoomRoot(node);
+    });
+
+    // Search (debounced 120ms for smooth typing on large trees)
     dom.searchInput.addEventListener("input", function () {
-      applySearch(dom.searchInput.value);
+      const val = dom.searchInput.value;
+      dom.searchClear.classList.toggle("hidden", !val.trim());
+      if (state.searchDebounceId) clearTimeout(state.searchDebounceId);
+      state.searchDebounceId = setTimeout(function () {
+        state.searchDebounceId = 0;
+        applySearch(val);
+      }, 120);
     });
     dom.searchClear.addEventListener("click", function () {
+      if (state.searchDebounceId) {
+        clearTimeout(state.searchDebounceId);
+        state.searchDebounceId = 0;
+      }
       dom.searchInput.value = "";
       applySearch("");
       dom.searchInput.focus();
@@ -1592,7 +1673,7 @@
       dom.canvas.style.cursor = hit ? "pointer" : "default";
       if (hit !== state.hoveredNode) {
         state.hoveredNode = hit;
-        renderIcicle();
+        scheduleIcicleRender();
       }
       showTooltip(hit, ev.clientX, ev.clientY);
     });
@@ -1600,7 +1681,7 @@
     dom.canvas.addEventListener("mouseleave", function () {
       if (state.hoveredNode) {
         state.hoveredNode = null;
-        renderIcicle();
+        scheduleIcicleRender();
       }
       dom.tooltip.classList.add("hidden");
     });
@@ -1633,13 +1714,13 @@
           0,
           Math.min(state.icicleContentHeight - wrapH, state.icicleScrollY + ev.deltaY)
         );
-        renderIcicle();
+        scheduleIcicleRender();
       }
     }, { passive: false });
 
     // Window resize & keyboard shortcuts
     window.addEventListener("resize", function () {
-      if (state.root) renderIcicle();
+      if (state.root) scheduleIcicleRender();
     });
 
     window.addEventListener("keydown", function (ev) {

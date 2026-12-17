@@ -6,13 +6,22 @@ import java.util.List;
 
 public final class JsonSerializer {
 
-    private static final String INDENT = "  ";
+    private static final String INDENT_UNIT = "  ";
+    private static final String[] INDENT_CACHE = new String[64];
+
+    static {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < INDENT_CACHE.length; i++) {
+            INDENT_CACHE[i] = sb.toString();
+            sb.append(INDENT_UNIT);
+        }
+    }
 
     private JsonSerializer() {
     }
 
     public static String toJson(CallTreeResult result) {
-        StringBuilder sb = new StringBuilder(1024);
+        StringBuilder sb = new StringBuilder(16384);
         sb.append("{\n");
         appendIndent(sb, 1).append("\"root\": ");
         appendRoot(sb, result.root(), 1);
@@ -70,7 +79,7 @@ public final class JsonSerializer {
     }
 
     private static void appendStringField(StringBuilder sb, String key, String value, int level, boolean comma) {
-        appendIndent(sb, level).append('"').append(escape(key)).append("\": ");
+        appendIndent(sb, level).append('"').append(key).append("\": ");
         if (value == null) {
             sb.append("null");
         } else {
@@ -83,7 +92,7 @@ public final class JsonSerializer {
     }
 
     private static void appendNumberField(StringBuilder sb, String key, long value, int level, boolean comma) {
-        appendIndent(sb, level).append('"').append(escape(key)).append("\": ").append(value);
+        appendIndent(sb, level).append('"').append(key).append("\": ").append(value);
         if (comma) {
             sb.append(',');
         }
@@ -91,7 +100,7 @@ public final class JsonSerializer {
     }
 
     private static void appendBooleanField(StringBuilder sb, String key, boolean value, int level, boolean comma) {
-        appendIndent(sb, level).append('"').append(escape(key)).append("\": ").append(value);
+        appendIndent(sb, level).append('"').append(key).append("\": ").append(value);
         if (comma) {
             sb.append(',');
         }
@@ -99,7 +108,7 @@ public final class JsonSerializer {
     }
 
     private static void appendLongListField(StringBuilder sb, String key, List<Long> values, int level, boolean comma) {
-        appendIndent(sb, level).append('"').append(escape(key)).append("\": [");
+        appendIndent(sb, level).append('"').append(key).append("\": [");
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
                 sb.append(", ");
@@ -114,18 +123,37 @@ public final class JsonSerializer {
     }
 
     private static StringBuilder appendIndent(StringBuilder sb, int level) {
-        for (int i = 0; i < level; i++) {
-            sb.append(INDENT);
+        if (level < INDENT_CACHE.length) {
+            return sb.append(INDENT_CACHE[level]);
+        }
+        sb.append(INDENT_CACHE[INDENT_CACHE.length - 1]);
+        for (int i = INDENT_CACHE.length - 1; i < level; i++) {
+            sb.append(INDENT_UNIT);
         }
         return sb;
     }
 
     public static String escape(String text) {
-        if (text == null) {
+        if (text == null || text.isEmpty()) {
             return "";
         }
-        StringBuilder sb = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
+        // Fast-path: check if any character needs escaping before allocating StringBuilder
+        int len = text.length();
+        int firstSpecial = -1;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\' || c < 0x20) {
+                firstSpecial = i;
+                break;
+            }
+        }
+        if (firstSpecial < 0) {
+            return text;
+        }
+
+        StringBuilder sb = new StringBuilder(len + 8);
+        sb.append(text, 0, firstSpecial);
+        for (int i = firstSpecial; i < len; i++) {
             char c = text.charAt(i);
             switch (c) {
                 case '"' -> sb.append("\\\"");

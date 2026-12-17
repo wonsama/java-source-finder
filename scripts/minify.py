@@ -220,8 +220,11 @@ def minify_js(text: str) -> str:
                 continue
 
             if has_newline:
-                # Omit newline only after tokens that definitely continue an expression/block
-                if prev_char in ("{", ";", ",", "(", "[") or next_char in ("}", ")", "]"):
+                # Omit newline after/before tokens that cannot trigger ASI
+                if (
+                    prev_char in ("{", ";", ",", "(", "[", ":", "?", "=", "&", "|", ".")
+                    or next_char in ("}", ")", "]", ".", "?", ":")
+                ):
                     continue
                 if out[-1] != "\n":
                     out.append("\n")

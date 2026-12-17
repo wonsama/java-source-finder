@@ -91,7 +91,11 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
 | `output.file` | 아니오 | 미지정 | JSON 결과 저장 경로 (비어 있으면 표준 출력 `stdout`, 상대 경로는 `settings.ini` 기준, 상위 디렉터리 자동 생성) |
 | `max.depth` | 아니오 | `50` | 최대 탐색 깊이 (`0` 이하이면 무제한) |
 
-- **INI 파싱 규칙**: UTF-8 (BOM 자동 제거), `[section]` 헤더 허용, 줄 맨 앞 `#` 또는 `;` 주석 무시(값 내부 `#`는 `process#2` 지원을 위해 보존), 값 양끝 `"`/`'` 따옴표 자동 제거, 미등록 키 감지 시 라인 번호와 함께 오류 반환.
+- **INI 파싱 및 경로 처리 규칙**:
+  - UTF-8 (BOM 자동 제거), `[section]` 헤더 허용, 줄 맨 앞 `#` 또는 `;` 주석 무시(값 내부 `#`는 `process#2` 지원을 위해 보존), 값 양끝 `"`/`'` 따옴표 자동 제거, 미등록 키 감지 시 라인 번호와 함께 오류 반환.
+  - 크로스플랫폼 경로 처리: Windows에서는 `C:\...` 단일 백슬래시·`/` 혼용·상대 경로 모두 지원하며, macOS/Linux에서도 `src\main\java` 같은 `\` 상대 경로를 `/`로 자동 정규화하고 Windows 전용 드라이브/UNC 절대 경로 입력 시 명확한 안내 오류를 반환.
+  - `JavaSourceParser`는 `toRealPath()` 정규화 및 안전 `relativize()` 폴백으로 Windows Junction·심볼릭 링크·드라이브 대소문자 차이를 방어.
+- **Windows 실행 스크립트**: `scripts/build.bat` (컴파일 및 JAR 패키징, `@argfile` 슬래시 정규화로 긴 경로·공백 경로 안전 처리), `scripts/run.bat` (UTF-8 콘솔 실행), `scripts/test.bat` (`;` 클래스패스 테스트 실행).
 
 ### 4.2 패키지 필터링 규칙
 - 탐색 시작 디렉터리: `sourceRoot/basePackage(경로 변환)`이 존재하면 해당 하위 디렉터리만 스캔, 없으면 `sourceRoot` 전체를 스캔
@@ -222,6 +226,7 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
 
 1. `testRuntimeIsJdk17`: 실행 런타임이 JDK 17인지 검증
 2. `testIniParsingAndErrorHandling`: `settings.ini` 미존재 시 `settings.ini.sample` 안내, UTF-8 BOM/주석(`#`, `;`)/섹션/따옴표/상대 경로/`start.method = execute#2` 파싱, 미등록 키 오류 검증
+3. `testWindowsPathHandlingAndSymlinkSourceRoot`: Windows 스타일 `\` 상대 경로(`src\nested`, `out\sub\result.json`)의 macOS/Linux 호환, POSIX에서 Windows 드라이브 절대 경로(`C:\...`) 명확 오류 안내, 심볼릭 링크 `source.root`의 안전한 `relativize()` 검증
 3. `testUncompiledSourcesFullScenario`:
    - 존재하지 않는 외부 프레임워크/Lombok import를 포함한 미컴파일 소스 파싱
    - 명시적 Getter/Setter, Lombok `@Getter`/`@Setter`, `record` 접근자 제외 검증

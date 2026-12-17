@@ -37,7 +37,10 @@ public final class JavaSourceParser {
     }
 
     public ParseResult parsePackageSources(Path sourceRoot, String basePackage) throws IOException {
-        List<Path> javaFiles = collectJavaFiles(sourceRoot, basePackage);
+        Path normalizedRoot = sourceRoot.toAbsolutePath().normalize();
+        Path realRoot = toRealPathOrFallback(normalizedRoot);
+
+        List<Path> javaFiles = collectJavaFiles(normalizedRoot, basePackage);
         if (javaFiles.isEmpty()) {
             return new ParseResult(List.of(), List.of());
         }
@@ -71,7 +74,8 @@ public final class JavaSourceParser {
                     continue;
                 }
                 Path filePath = Path.of(cu.getSourceFile().toUri()).toAbsolutePath().normalize();
-                String relativePath = sourceRoot.relativize(filePath).toString().replace('\\', '/');
+                Path realFilePath = toRealPathOrFallback(filePath);
+                String relativePath = computeRelativePath(normalizedRoot, realRoot, filePath, realFilePath);
                 units.add(new ParsedUnit(filePath, relativePath, cu, sourcePositions));
             }
         }
@@ -99,6 +103,31 @@ public final class JavaSourceParser {
                     .sorted()
                     .toList();
         }
+    }
+
+    private static Path toRealPathOrFallback(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException e) {
+            return path;
+        }
+    }
+
+    private static String computeRelativePath(
+            Path normalizedRoot,
+            Path realRoot,
+            Path filePath,
+            Path realFilePath
+    ) {
+        Path rel;
+        if (realFilePath.startsWith(realRoot)) {
+            rel = realRoot.relativize(realFilePath);
+        } else if (filePath.startsWith(normalizedRoot)) {
+            rel = normalizedRoot.relativize(filePath);
+        } else {
+            rel = filePath.getFileName() != null ? filePath.getFileName() : filePath;
+        }
+        return rel.toString().replace('\\', '/');
     }
 
     public static boolean matchesBasePackage(CompilationUnitTree cu, String basePackage) {
