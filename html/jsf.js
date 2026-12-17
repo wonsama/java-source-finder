@@ -41,6 +41,14 @@
     activePackage: null,
     hideGet: false,
     hideSet: false,
+    copyIncludePackage: true,
+    classItems: [],
+    methodItems: [],
+    excludedClasses: new Set(),
+    excludedMethods: new Set(),
+    openCombo: null,
+    classComboQuery: "",
+    methodComboQuery: "",
     visibleNodeCount: 0,
     searchQuery: "",
     searchMatchIds: new Set(),
@@ -82,6 +90,28 @@
     dom.statClasses = qs("stat-classes");
     dom.statPackages = qs("stat-packages");
 
+    dom.comboClass = qs("combo-class");
+    dom.btnComboClass = qs("btn-combo-class");
+    dom.comboClassCount = qs("combo-class-count");
+    dom.panelComboClass = qs("panel-combo-class");
+    dom.searchComboClass = qs("search-combo-class");
+    dom.clearComboClass = qs("clear-combo-class");
+    dom.btnClassSelectAll = qs("btn-class-select-all");
+    dom.btnClassClearAll = qs("btn-class-clear-all");
+    dom.infoComboClass = qs("info-combo-class");
+    dom.listComboClass = qs("list-combo-class");
+
+    dom.comboMethod = qs("combo-method");
+    dom.btnComboMethod = qs("btn-combo-method");
+    dom.comboMethodCount = qs("combo-method-count");
+    dom.panelComboMethod = qs("panel-combo-method");
+    dom.searchComboMethod = qs("search-combo-method");
+    dom.clearComboMethod = qs("clear-combo-method");
+    dom.btnMethodSelectAll = qs("btn-method-select-all");
+    dom.btnMethodClearAll = qs("btn-method-clear-all");
+    dom.infoComboMethod = qs("info-combo-method");
+    dom.listComboMethod = qs("list-combo-method");
+
     dom.emptyState = qs("empty-state");
     dom.workbench = qs("workbench");
     dom.iciclePane = qs("icicle-pane");
@@ -102,6 +132,8 @@
     dom.chkFocusOnly = qs("chk-focus-only");
     dom.treeContainer = qs("tree-container");
 
+    dom.btnCopyPkg = qs("btn-copy-pkg");
+    dom.copyPkgLabel = qs("copy-pkg-label");
     dom.btnCopyCurrent = qs("btn-copy-current");
     dom.btnCopyAncestors = qs("btn-copy-ancestors");
     dom.btnCopyDescendants = qs("btn-copy-descendants");
@@ -233,6 +265,7 @@
       renderPackageLegend();
       renderIcicle();
       renderInspector();
+      if (state.openCombo) renderComboList(state.openCombo);
     }
   }
 
@@ -435,6 +468,51 @@
       allNodes[i].groupIndex = groupIndexMap.get(allNodes[i].packageGroup) || 0;
     }
 
+    // Build frequency-sorted class & method filter lists
+    const classAgg = new Map();
+    const methodAgg = new Map();
+    for (let i = 0; i < allNodes.length; i++) {
+      const n = allNodes[i];
+      let cEntry = classAgg.get(n.className);
+      if (!cEntry) {
+        cEntry = {
+          key: n.className,
+          label: n.simpleClass,
+          fqn: n.className,
+          searchText: (n.simpleClass + " " + n.className).toLowerCase(),
+          count: 0,
+          filterableCount: 0,
+          groupIndex: n.groupIndex
+        };
+        classAgg.set(n.className, cEntry);
+      }
+      cEntry.count++;
+      if (!n.isRoot) cEntry.filterableCount++;
+
+      let mEntry = methodAgg.get(n.methodName);
+      if (!mEntry) {
+        mEntry = {
+          key: n.methodName,
+          label: n.methodName,
+          searchText: n.methodName.toLowerCase(),
+          count: 0,
+          filterableCount: 0,
+          activeCount: 0,
+          disabledReason: ""
+        };
+        methodAgg.set(n.methodName, mEntry);
+      }
+      mEntry.count++;
+      if (!n.isRoot) mEntry.filterableCount++;
+    }
+
+    const sortByFreq = function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.label.localeCompare(b.label);
+    };
+    const classItems = Array.from(classAgg.values()).sort(sortByFreq);
+    const methodItems = Array.from(methodAgg.values()).sort(sortByFreq);
+
     // Reset state
     state.root = rootNode;
     state.allNodes = allNodes;
@@ -446,6 +524,13 @@
     state.activePackage = null;
     state.hideGet = false;
     state.hideSet = false;
+    state.classItems = classItems;
+    state.methodItems = methodItems;
+    state.excludedClasses.clear();
+    state.excludedMethods.clear();
+    state.classComboQuery = "";
+    state.methodComboQuery = "";
+    closeAllCombos();
     state.searchQuery = "";
     state.searchMatchIds = new Set();
     state.searchAncestorIds = new Set();
@@ -461,6 +546,7 @@
       }
     }
 
+    recomputeMethodAvailability();
     recomputeVisibleMetrics();
     recomputeSelectionSets();
 
@@ -475,7 +561,14 @@
     dom.searchCount.classList.add("hidden");
     dom.btnHideGet.disabled = false;
     dom.btnHideSet.disabled = false;
+    dom.btnComboClass.disabled = false;
+    dom.btnComboMethod.disabled = false;
+    dom.searchComboClass.value = "";
+    dom.searchComboMethod.value = "";
+    dom.clearComboClass.classList.add("hidden");
+    dom.clearComboMethod.classList.add("hidden");
     updateMethodFilterButtons();
+    updateComboTriggers();
     dom.btnExpandAll.disabled = false;
     dom.btnCollapseAll.disabled = false;
     dom.btnReset.disabled = false;
@@ -500,6 +593,8 @@
     const name = node.methodName || "";
     if (state.hideGet && /^get/i.test(name)) return true;
     if (state.hideSet && /^set/i.test(name)) return true;
+    if (state.excludedClasses.has(node.className)) return true;
+    if (state.excludedMethods.has(name)) return true;
     return false;
   }
 
@@ -587,6 +682,8 @@
     const labels = [];
     if (state.hideGet) labels.push("get");
     if (state.hideSet) labels.push("set");
+    if (state.excludedClasses.size > 0) labels.push("클래스(" + state.excludedClasses.size + ")");
+    if (state.excludedMethods.size > 0) labels.push("메소드(" + state.excludedMethods.size + ")");
     if (labels.length === 0) {
       dom.icicleFilterBadge.classList.add("hidden");
       return;
@@ -594,6 +691,273 @@
     const hiddenCount = Math.max(0, state.allNodes.length - state.visibleNodeCount);
     dom.icicleFilterBadge.textContent = labels.join("·") + " 숨김 (-" + hiddenCount.toLocaleString() + ")";
     dom.icicleFilterBadge.classList.remove("hidden");
+  }
+
+  /* --------------------------------------------------------------------------
+     Searchable Checkbox Comboboxes (Class List / Method List)
+     -------------------------------------------------------------------------- */
+  function getComboMeta(kind) {
+    if (kind === "class") {
+      return {
+        items: state.classItems,
+        excluded: state.excludedClasses,
+        query: state.classComboQuery,
+        wrap: dom.comboClass,
+        btn: dom.btnComboClass,
+        countEl: dom.comboClassCount,
+        panel: dom.panelComboClass,
+        searchInput: dom.searchComboClass,
+        clearBtn: dom.clearComboClass,
+        selectAllBtn: dom.btnClassSelectAll,
+        clearAllBtn: dom.btnClassClearAll,
+        infoEl: dom.infoComboClass,
+        listEl: dom.listComboClass,
+        isClass: true
+      };
+    }
+    return {
+      items: state.methodItems,
+      excluded: state.excludedMethods,
+      query: state.methodComboQuery,
+      wrap: dom.comboMethod,
+      btn: dom.btnComboMethod,
+      countEl: dom.comboMethodCount,
+      panel: dom.panelComboMethod,
+      searchInput: dom.searchComboMethod,
+      clearBtn: dom.clearComboMethod,
+      selectAllBtn: dom.btnMethodSelectAll,
+      clearAllBtn: dom.btnMethodClearAll,
+      infoEl: dom.infoComboMethod,
+      listEl: dom.listComboMethod,
+      isClass: false
+    };
+  }
+
+  function recomputeMethodAvailability() {
+    if (!state.root) return;
+    const activeCounts = new Map();
+    const activeByClassOnly = new Map();
+
+    function walk(node, prunedByGetSet) {
+      if (!node.isRoot) {
+        if (state.excludedClasses.has(node.className)) return;
+        const name = node.methodName || "";
+        activeByClassOnly.set(name, (activeByClassOnly.get(name) || 0) + 1);
+
+        const hitGetSet = (state.hideGet && /^get/i.test(name)) || (state.hideSet && /^set/i.test(name));
+        if (prunedByGetSet || hitGetSet) {
+          for (let i = 0; i < node.children.length; i++) {
+            walk(node.children[i], true);
+          }
+          return;
+        }
+        activeCounts.set(name, (activeCounts.get(name) || 0) + 1);
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        walk(node.children[i], prunedByGetSet);
+      }
+    }
+    walk(state.root, false);
+
+    for (let i = 0; i < state.methodItems.length; i++) {
+      const item = state.methodItems[i];
+      if (item.filterableCount === 0) {
+        item.activeCount = 0;
+        item.disabledReason = "";
+        continue;
+      }
+      const reachable = activeCounts.get(item.key) || 0;
+      item.activeCount = reachable;
+      if (state.hideGet && /^get/i.test(item.key)) {
+        item.disabledReason = "get 숨김";
+      } else if (state.hideSet && /^set/i.test(item.key)) {
+        item.disabledReason = "set 숨김";
+      } else if (reachable === 0) {
+        item.disabledReason = (activeByClassOnly.get(item.key) || 0) === 0 ? "클래스 숨김" : "상위 숨김";
+      } else {
+        item.disabledReason = "";
+      }
+    }
+  }
+
+  function updateComboTrigger(kind) {
+    const m = getComboMeta(kind);
+    const total = m.items.length;
+    let checkedCount = 0;
+    let hasFilter = m.excluded.size > 0;
+
+    if (m.isClass) {
+      checkedCount = Math.max(0, total - m.excluded.size);
+    } else {
+      let disabledCount = 0;
+      for (let i = 0; i < total; i++) {
+        const item = m.items[i];
+        if (item.filterableCount === 0) {
+          checkedCount++;
+        } else if (item.disabledReason) {
+          disabledCount++;
+        } else if (!m.excluded.has(item.key)) {
+          checkedCount++;
+        }
+      }
+      if (disabledCount > 0 || state.hideGet || state.hideSet) hasFilter = true;
+    }
+
+    m.countEl.textContent = total > 0 ? "(" + checkedCount + "/" + total + ")" : "";
+    m.btn.classList.toggle("has-filter", hasFilter);
+  }
+
+  function updateComboTriggers() {
+    updateComboTrigger("class");
+    updateComboTrigger("method");
+  }
+
+  function closeAllCombos() {
+    state.openCombo = null;
+    dom.panelComboClass.classList.add("hidden");
+    dom.panelComboMethod.classList.add("hidden");
+    dom.btnComboClass.setAttribute("aria-expanded", "false");
+    dom.btnComboMethod.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleCombo(kind) {
+    if (!state.root) return;
+    const wasOpen = state.openCombo === kind;
+    closeAllCombos();
+    if (wasOpen) return;
+
+    state.openCombo = kind;
+    const m = getComboMeta(kind);
+    m.panel.style.left = "0";
+    m.panel.style.right = "auto";
+    m.panel.classList.remove("hidden");
+    m.btn.setAttribute("aria-expanded", "true");
+
+    // Keep panel inside viewport horizontally
+    const rect = m.panel.getBoundingClientRect();
+    if (rect.right > window.innerWidth - 8) {
+      m.panel.style.left = "auto";
+      m.panel.style.right = "0";
+    }
+
+    renderComboList(kind);
+    m.searchInput.focus();
+  }
+
+  function getFilteredComboItems(kind) {
+    const m = getComboMeta(kind);
+    const q = (m.query || "").trim().toLowerCase();
+    if (!q) return m.items;
+    const matched = [];
+    for (let i = 0; i < m.items.length; i++) {
+      if (m.items[i].searchText.indexOf(q) >= 0) {
+        matched.push(m.items[i]);
+      }
+    }
+    return matched;
+  }
+
+  function renderComboList(kind) {
+    const m = getComboMeta(kind);
+    const filtered = getFilteredComboItems(kind);
+    const hasQuery = Boolean((m.query || "").trim());
+
+    m.selectAllBtn.textContent = hasQuery ? "검색 선택" : "전체 선택";
+    m.clearAllBtn.textContent = hasQuery ? "검색 해제" : "전체 해제";
+    m.infoEl.textContent = hasQuery
+      ? filtered.length + " / " + m.items.length
+      : m.items.length + "개 (빈도순)";
+
+    const frag = document.createDocumentFragment();
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "combo-empty";
+      empty.textContent = "검색 결과가 없습니다.";
+      frag.appendChild(empty);
+    } else {
+      for (let i = 0; i < filtered.length; i++) {
+        const item = filtered[i];
+        const rootOnly = item.filterableCount === 0;
+        const disabledReason = !m.isClass ? (item.disabledReason || "") : "";
+        const disabledByFilter = Boolean(disabledReason);
+        const isDisabled = rootOnly || disabledByFilter;
+        const isChecked = rootOnly ? true : (!disabledByFilter && !m.excluded.has(item.key));
+
+        const row = document.createElement("label");
+        row.className = "combo-item" + (isDisabled ? " is-disabled" : "");
+        row.title = m.isClass
+          ? item.fqn
+          : (disabledByFilter ? item.label + "() — " + disabledReason + "으로 비활성화됨" : item.label + "()");
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = isChecked;
+        cb.disabled = isDisabled;
+        cb.setAttribute("data-key", item.key);
+        row.appendChild(cb);
+
+        if (m.isClass && state.paletteCache) {
+          const dot = document.createElement("span");
+          dot.className = "pkg-dot";
+          dot.style.background = state.paletteCache.groups[item.groupIndex].t300;
+          row.appendChild(dot);
+        }
+
+        const label = document.createElement("span");
+        label.className = "combo-item-label mono";
+        label.textContent = m.isClass ? item.label : item.label + "()";
+        row.appendChild(label);
+
+        if (rootOnly) {
+          const tag = document.createElement("span");
+          tag.className = "combo-root-tag";
+          tag.textContent = "ROOT";
+          row.appendChild(tag);
+        } else if (disabledByFilter) {
+          const tag = document.createElement("span");
+          tag.className = "combo-muted-tag";
+          tag.textContent = disabledReason;
+          row.appendChild(tag);
+        }
+
+        const meta = document.createElement("span");
+        meta.className = "combo-item-meta mono";
+        if (m.isClass || rootOnly) {
+          meta.textContent = String(item.count);
+        } else {
+          const rootHits = item.count - item.filterableCount;
+          meta.textContent = String(disabledByFilter ? 0 : item.activeCount + rootHits);
+        }
+        row.appendChild(meta);
+
+        frag.appendChild(row);
+      }
+    }
+
+    m.listEl.innerHTML = "";
+    m.listEl.appendChild(frag);
+  }
+
+  function batchSetComboItems(kind, shouldCheck) {
+    const m = getComboMeta(kind);
+    const targetItems = getFilteredComboItems(kind);
+    for (let i = 0; i < targetItems.length; i++) {
+      const item = targetItems[i];
+      if (item.filterableCount === 0) continue;
+      if (!m.isClass && item.disabledReason) continue;
+      if (shouldCheck) {
+        m.excluded.delete(item.key);
+      } else {
+        m.excluded.add(item.key);
+      }
+    }
+    if (kind === "class") {
+      recomputeMethodAvailability();
+      updateComboTrigger("method");
+    }
+    updateComboTrigger(kind);
+    renderComboList(kind);
+    applyMethodFilters();
   }
 
   function applyMethodFilters() {
@@ -1337,12 +1701,16 @@
   }
 
   function formatNodeCopyLine(n) {
+    const cls = state.copyIncludePackage ? n.className : n.simpleClass;
     const lines = n.callMethodLines.length > 0
       ? " [L" + n.callMethodLines.join(", ") + "]"
       : "";
-    const via = n.viaInterface ? " (via " + n.viaInterface + ")" : "";
+    const viaName = n.viaInterface
+      ? (state.copyIncludePackage ? n.viaInterface : extractSimpleClass(n.viaInterface))
+      : "";
+    const via = viaName ? " (via " + viaName + ")" : "";
     const flag = n.recursive ? " [recursive]" : (n.truncated ? " [truncated]" : "");
-    return n.className + "." + n.methodName + lines + via + flag;
+    return cls + "." + n.methodName + lines + via + flag;
   }
 
   function buildCurrentNodeText(node) {
@@ -1526,10 +1894,13 @@
       applyTheme(cur === "dark" ? "light" : "dark");
     });
 
-    // get / set method hide toggles
+    // get / set method hide toggles (inside method combobox)
     dom.btnHideGet.addEventListener("click", function () {
       if (!state.root) return;
       state.hideGet = !state.hideGet;
+      recomputeMethodAvailability();
+      updateComboTrigger("method");
+      if (state.openCombo === "method") renderComboList("method");
       applyMethodFilters();
       showToast(state.hideGet ? "get 메소드를 숨겼습니다." : "get 메소드를 다시 표시합니다.");
     });
@@ -1537,6 +1908,9 @@
     dom.btnHideSet.addEventListener("click", function () {
       if (!state.root) return;
       state.hideSet = !state.hideSet;
+      recomputeMethodAvailability();
+      updateComboTrigger("method");
+      if (state.openCombo === "method") renderComboList("method");
       applyMethodFilters();
       showToast(state.hideSet ? "set 메소드를 숨겼습니다." : "set 메소드를 다시 표시합니다.");
     });
@@ -1564,9 +1938,20 @@
       state.activePackage = null;
       state.hideGet = false;
       state.hideSet = false;
+      state.excludedClasses.clear();
+      state.excludedMethods.clear();
+      state.classComboQuery = "";
+      state.methodComboQuery = "";
+      dom.searchComboClass.value = "";
+      dom.searchComboMethod.value = "";
+      dom.clearComboClass.classList.add("hidden");
+      dom.clearComboMethod.classList.add("hidden");
+      closeAllCombos();
       state.focusOnly = false;
       dom.chkFocusOnly.checked = false;
       updateMethodFilterButtons();
+      recomputeMethodAvailability();
+      updateComboTriggers();
       recomputeVisibleMetrics();
       updateIcicleFilterUi();
       dom.searchInput.value = "";
@@ -1574,6 +1959,69 @@
       setZoomRoot(state.root);
       selectNode(state.root, { scrollTree: true });
       renderPackageLegend();
+    });
+
+    // Searchable Checkbox Comboboxes (Class & Method Lists)
+    function bindCombo(kind) {
+      const m = getComboMeta(kind);
+      m.btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        toggleCombo(kind);
+      });
+      m.panel.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+      });
+      m.searchInput.addEventListener("input", function () {
+        const val = m.searchInput.value;
+        if (kind === "class") {
+          state.classComboQuery = val;
+        } else {
+          state.methodComboQuery = val;
+        }
+        m.clearBtn.classList.toggle("hidden", !val.trim());
+        renderComboList(kind);
+      });
+      m.clearBtn.addEventListener("click", function () {
+        m.searchInput.value = "";
+        if (kind === "class") {
+          state.classComboQuery = "";
+        } else {
+          state.methodComboQuery = "";
+        }
+        m.clearBtn.classList.add("hidden");
+        renderComboList(kind);
+        m.searchInput.focus();
+      });
+      m.selectAllBtn.addEventListener("click", function () {
+        batchSetComboItems(kind, true);
+      });
+      m.clearAllBtn.addEventListener("click", function () {
+        batchSetComboItems(kind, false);
+      });
+      m.listEl.addEventListener("change", function (ev) {
+        const cb = ev.target;
+        if (!cb || cb.tagName !== "INPUT" || cb.type !== "checkbox") return;
+        const key = cb.getAttribute("data-key");
+        if (!key) return;
+        const excluded = kind === "class" ? state.excludedClasses : state.excludedMethods;
+        if (cb.checked) {
+          excluded.delete(key);
+        } else {
+          excluded.add(key);
+        }
+        if (kind === "class") {
+          recomputeMethodAvailability();
+          updateComboTrigger("method");
+        }
+        updateComboTrigger(kind);
+        applyMethodFilters();
+      });
+    }
+    bindCombo("class");
+    bindCombo("method");
+
+    document.addEventListener("click", function () {
+      if (state.openCombo) closeAllCombos();
     });
 
     dom.btnZoomReset.addEventListener("click", function () {
@@ -1645,7 +2093,14 @@
       dom.searchInput.focus();
     });
 
-    // Copy buttons (현재노드 / 상위노드 / 하위노드)
+    // Copy package include/exclude toggle & Copy buttons (현재노드 / 상위노드 / 하위노드)
+    dom.btnCopyPkg.addEventListener("click", function () {
+      state.copyIncludePackage = !state.copyIncludePackage;
+      dom.btnCopyPkg.setAttribute("aria-pressed", String(state.copyIncludePackage));
+      dom.copyPkgLabel.textContent = state.copyIncludePackage ? "패키지 포함" : "패키지 제외";
+      showToast(state.copyIncludePackage ? "복사 시 패키지명을 포함합니다." : "복사 시 패키지명을 제외합니다.");
+    });
+
     dom.btnCopyCurrent.addEventListener("click", function () {
       const target = state.selectedNode || state.root;
       if (!target) return;
@@ -1730,7 +2185,9 @@
         dom.searchInput.focus();
         dom.searchInput.select();
       } else if (ev.key === "Escape") {
-        if (document.activeElement === dom.searchInput) {
+        if (state.openCombo) {
+          closeAllCombos();
+        } else if (document.activeElement === dom.searchInput) {
           dom.searchInput.blur();
         } else if (state.zoomRoot && state.zoomRoot.id !== state.root.id) {
           setZoomRoot(state.root);
