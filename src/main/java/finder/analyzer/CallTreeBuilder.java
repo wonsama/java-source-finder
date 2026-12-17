@@ -5,7 +5,6 @@ import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EnhancedForLoopTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -61,8 +60,7 @@ public final class CallTreeBuilder {
                 startMethod.signature(),
                 startMethod.declarationOrder(),
                 startClass.getRelativeFilePath(),
-                startMethod.declarationLine()
-        );
+                startMethod.declarationLine());
         return new CallTreeResult(rootInfo, calls);
     }
 
@@ -70,8 +68,7 @@ public final class CallTreeBuilder {
             ClassInfo ownerClass,
             MethodInfo method,
             Set<MethodKey> activeStack,
-            int depth
-    ) {
+            int depth) {
         if (method == null || !method.hasBody()) {
             return List.of();
         }
@@ -86,8 +83,7 @@ public final class CallTreeBuilder {
                 ownerClass,
                 method.compilationUnit(),
                 method.sourcePositions(),
-                edgeMap
-        );
+                edgeMap);
         scanner.scan(method.astNode().getBody(), rootScope);
 
         List<EdgeAccumulator> orderedEdges = new ArrayList<>(edgeMap.values());
@@ -130,8 +126,7 @@ public final class CallTreeBuilder {
                     target.viaInterface(),
                     isRecursive,
                     isTruncated,
-                    nested
-            ));
+                    nested));
         }
         return children;
     }
@@ -140,8 +135,7 @@ public final class CallTreeBuilder {
             String toClass,
             String toMethod,
             int declarationOrder,
-            String viaInterface
-    ) {
+            String viaInterface) {
     }
 
     private static final class EdgeAccumulator {
@@ -164,8 +158,7 @@ public final class CallTreeBuilder {
                 ClassInfo contextClass,
                 CompilationUnitTree cu,
                 SourcePositions sourcePositions,
-                Map<EdgeKey, EdgeAccumulator> edgeMap
-        ) {
+                Map<EdgeKey, EdgeAccumulator> edgeMap) {
             this.contextClass = contextClass;
             this.cu = cu;
             this.sourcePositions = sourcePositions;
@@ -180,7 +173,8 @@ public final class CallTreeBuilder {
 
         @Override
         public Void visitIf(IfTree node, Scope scope) {
-            // Condition + then share a child scope so JDK 17 instanceof pattern variables stay visible in then-branch
+            // Condition + then share a child scope so JDK 17 instanceof pattern variables
+            // stay visible in then-branch
             Scope thenScope = new Scope(scope);
             scan(node.getCondition(), thenScope);
             scan(node.getThenStatement(), thenScope);
@@ -256,13 +250,15 @@ public final class CallTreeBuilder {
 
         @Override
         public Void visitClass(ClassTree node, Scope scope) {
-            // Anonymous / local class inside method body: scan its members within a fresh child scope
+            // Anonymous / local class inside method body: scan its members within a fresh
+            // child scope
             return super.visitClass(node, new Scope(scope));
         }
 
         @Override
         public Void visitMethodInvocation(MethodInvocationTree node, Scope scope) {
-            // Scan receiver and arguments first so same-line chained calls keep natural left-to-right order
+            // Scan receiver and arguments first so same-line chained calls keep natural
+            // left-to-right order
             super.visitMethodInvocation(node, scope);
             long line = getLineNumber(node);
             List<ResolvedCallTarget> targets = typeResolver.resolveMethodInvocation(node, contextClass, scope);
@@ -291,8 +287,7 @@ public final class CallTreeBuilder {
                     target.toClass(),
                     target.toMethod(),
                     declOrder,
-                    target.viaInterface()
-            );
+                    target.viaInterface());
             EdgeAccumulator acc = edgeMap.computeIfAbsent(key, k -> new EdgeAccumulator(target));
             if (line > 0) {
                 acc.lines.add(line);
@@ -303,14 +298,18 @@ public final class CallTreeBuilder {
             if (cu == null || sourcePositions == null || lineMap == null) {
                 return -1;
             }
-            // For chained calls like a()\n .b(), getStartPosition on MemberSelect points to `a`,
-            // while for the actual invocation line we prefer the end of methodSelect or start of node.
+            // For chained calls like a()\n .b(), getStartPosition on MemberSelect points to
+            // `a`,
+            // while for the actual invocation line we prefer the end of methodSelect or
+            // start of node.
             long pos = sourcePositions.getStartPosition(cu, node);
-            if (node instanceof MethodInvocationTree inv && inv.getMethodSelect() instanceof com.sun.source.tree.MemberSelectTree ms) {
+            if (node instanceof MethodInvocationTree inv
+                    && inv.getMethodSelect() instanceof com.sun.source.tree.MemberSelectTree ms) {
                 long endOfRecv = sourcePositions.getEndPosition(cu, ms.getExpression());
                 long endOfSelect = sourcePositions.getEndPosition(cu, ms);
                 if (endOfSelect > 0 && endOfRecv > 0 && endOfSelect > endOfRecv) {
-                    // Use the line of the method name itself (handles multiline fluent chains accurately!)
+                    // Use the line of the method name itself (handles multiline fluent chains
+                    // accurately!)
                     pos = endOfSelect - 1;
                 }
             }

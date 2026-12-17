@@ -609,24 +609,36 @@ public final class MainTest {
     }
 
     private static void testSampleSettingsSelfAnalysis() throws IOException {
-        Path sampleIni = Path.of("settings.ini.sample").toAbsolutePath().normalize();
-        if (!Files.exists(sampleIni)) {
+        Path selfSrcRoot = Path.of("src/main/java").toAbsolutePath().normalize();
+        if (!Files.exists(selfSrcRoot)) {
             return;
         }
-        FinderConfig cfg = FinderConfig.loadFromFile(sampleIni);
-        JavaSourceFinder finder = new JavaSourceFinder();
-        CallTreeResult r = finder.analyze(cfg).tree();
+        Path tempDir = Files.createTempDirectory("jsf-test-self-");
+        try {
+            Path iniPath = writeIni(tempDir, """
+                    [finder]
+                    source.root = %s
+                    base.package = finder
+                    start.class = Main
+                    start.method = main
+                    """.formatted(selfSrcRoot.toString()));
+            FinderConfig cfg = FinderConfig.loadFromFile(iniPath);
+            JavaSourceFinder finder = new JavaSourceFinder();
+            CallTreeResult r = finder.analyze(cfg).tree();
 
-        assert r.root().className().equals("finder.Main");
-        assert r.root().methodName().equals("main");
-        CallNode runNoArg = findCall(r.calls(), "finder.Main", "run");
-        assert runNoArg != null : "Main.main should call Main.run()";
-        CallNode runWithPath = findCall(runNoArg.children(), "finder.Main", "run");
-        assert runWithPath != null : "Main.run() should call Main.run(Path)";
-        assert findCall(runWithPath.children(), "finder.config.FinderConfig", "loadFromFile") != null;
-        assert findCall(runWithPath.children(), "finder.JavaSourceFinder", "analyze") != null;
-        assert findCall(runWithPath.children(), "finder.json.JsonSerializer", "toJson") != null;
-        assertNoInitTargets(r.calls());
+            assert r.root().className().equals("finder.Main");
+            assert r.root().methodName().equals("main");
+            CallNode runNoArg = findCall(r.calls(), "finder.Main", "run");
+            assert runNoArg != null : "Main.main should call Main.run()";
+            CallNode runWithPath = findCall(runNoArg.children(), "finder.Main", "run");
+            assert runWithPath != null : "Main.run() should call Main.run(Path)";
+            assert findCall(runWithPath.children(), "finder.config.FinderConfig", "loadFromFile") != null;
+            assert findCall(runWithPath.children(), "finder.JavaSourceFinder", "analyze") != null;
+            assert findCall(runWithPath.children(), "finder.json.JsonSerializer", "toJson") != null;
+            assertNoInitTargets(r.calls());
+        } finally {
+            deleteRecursively(tempDir);
+        }
     }
 
     private static void assertNoInitTargets(List<CallNode> nodes) {
