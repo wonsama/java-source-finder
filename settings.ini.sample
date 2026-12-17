@@ -26,3 +26,18 @@ output.file =
 
 # [선택] 최대 탐색 깊이 (기본값: 50, 0 이하이면 무제한)
 max.depth = 50
+
+# 추가 복잡도별 추천 후보 (start.class / start.method 교체 사용):
+# 1) 초대형/고복잡도: start.class = mainScreen           / start.method = programButtonListeners (depth=13, 클래스=34, 노드=1367)
+# 2) 깊은 체인:       start.class = Utils                / start.method = loadImages             (depth=12, 클래스=9,  노드=431)
+# 3) 오버로드 테스트: start.class = ExportToPDF          / start.method = WriteToPDF#1           (depth=8,  클래스=8,  노드=112)
+#                     start.class = ExportToPDF          / start.method = WriteToPDF#2           (depth=8,  클래스=7,  노드=60)
+
+[finder]
+source.root = /Users/wonsama/Downloads/demo/src/main/java
+base.package = org.hvdw.jexiftoolgui
+start.class = MenuActionListener
+start.method = actionPerformed
+overload.index =
+output.file = out.json
+max.depth = 50
