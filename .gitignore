@@ -1,0 +1,30 @@
+# Build outputs
+build/
+out/
+bin/
+*.class
+*.jar
+*.war
+*.ear
+
+# Logs
+*.log
+hs_err_pid*
+replay_pid*
+
+# Local config (keep settings.ini.sample tracked)
+settings.ini
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE (keep .vscode/settings.json and launch.json tracked)
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+.factorypath

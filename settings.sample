@@ -1,0 +1,20 @@
+# /Users/wonsama/Downloads/demo/src/main/java 대상 복잡한 호출 관계 샘플 설정
+# 사용법: 이 파일의 내용을 settings.ini 로 복사한 뒤 `make run` 실행
+#
+# 실측 결과 (총 69개 .java / 91개 클래스 분석 기준):
+# - 기본 선택: MenuActionListener#actionPerformed (depth=9, 관여 클래스=26개, 호출 노드=214개, JSON 약 90KB)
+#
+# 추가 복잡도별 추천 후보 (start.class / start.method 교체 사용):
+# 1) 초대형/고복잡도: start.class = mainScreen           / start.method = programButtonListeners (depth=13, 클래스=34, 노드=1367)
+# 2) 깊은 체인:       start.class = Utils                / start.method = loadImages             (depth=12, 클래스=9,  노드=431)
+# 3) 오버로드 테스트: start.class = ExportToPDF          / start.method = WriteToPDF#1           (depth=8,  클래스=8,  노드=112)
+#                     start.class = ExportToPDF          / start.method = WriteToPDF#2           (depth=8,  클래스=7,  노드=60)
+
+[finder]
+source.root = /Users/wonsama/Downloads/demo/src/main/java
+base.package = org.hvdw.jexiftoolgui
+start.class = MenuActionListener
+start.method = actionPerformed
+overload.index =
+output.file = out.json
+max.depth = 50

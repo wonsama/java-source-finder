@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Main",
+      "request": "launch",
+      "mainClass": "finder.Main",
+      "projectName": "java-source-finder_ecf57815"
+    },
+    {
+      "type": "java",
+      "name": "Run Main",
+      "request": "launch",
+      "mainClass": "finder.Main",
+      "projectName": "java-source-finder"
+    },
+    {
+      "type": "java",
+      "name": "Run MainTest",
+      "request": "launch",
+      "mainClass": "finder.MainTest",
+      "projectName": "java-source-finder",
+      "vmArgs": "-ea"
+    }
+  ]
+}
