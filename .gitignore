@@ -30,3 +30,6 @@ Thumbs.db
 .factorypath
 
 out.json
+
+output/*
+test.md

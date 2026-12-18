@@ -3,6 +3,13 @@
   "configurations": [
     {
       "type": "java",
+      "name": "Z85GzipFileCodec",
+      "request": "launch",
+      "mainClass": "finder.Z85GzipFileCodec",
+      "projectName": "java-source-finder_ecf57815"
+    },
+    {
+      "type": "java",
       "name": "Main",
       "request": "launch",
       "mainClass": "finder.Main",
