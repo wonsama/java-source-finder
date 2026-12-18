@@ -6,14 +6,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 public record FinderConfig(
-        Path sourceRoot,
-        String basePackage,
+        List<Path> sourceRoots,
+        List<String> basePackages,
         String startClass,
         String startMethod,
         Integer overloadIndex,
@@ -32,6 +34,19 @@ public record FinderConfig(
             "output.file",
             "max.depth"
     );
+
+    public FinderConfig {
+        sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
+        basePackages = basePackages == null ? List.of() : List.copyOf(basePackages);
+    }
+
+    public Path sourceRoot() {
+        return sourceRoots.get(0);
+    }
+
+    public String basePackage() {
+        return basePackages.get(0);
+    }
 
     public static FinderConfig loadDefault() throws IOException {
         return loadFromFile(DEFAULT_SETTINGS_PATH);
@@ -52,7 +67,7 @@ public record FinderConfig(
                 : Paths.get("").toAbsolutePath().normalize();
 
         String rootStr = props.get("source.root");
-        String basePackage = props.get("base.package");
+        String basePackageStr = props.get("base.package");
         String startClass = props.get("start.class");
         String startMethod = props.get("start.method");
         String overloadStr = props.get("overload.index");
@@ -62,7 +77,7 @@ public record FinderConfig(
         if (isBlank(rootStr)) {
             throw new IllegalArgumentException("settings.ini에 필수 항목 'source.root'가 비어 있습니다.");
         }
-        if (isBlank(basePackage)) {
+        if (isBlank(basePackageStr)) {
             throw new IllegalArgumentException("settings.ini에 필수 항목 'base.package'가 비어 있습니다.");
         }
         if (isBlank(startClass)) {
@@ -71,6 +86,9 @@ public record FinderConfig(
         if (isBlank(startMethod)) {
             throw new IllegalArgumentException("settings.ini에 필수 항목 'start.method'가 비어 있습니다.");
         }
+
+        List<Path> sourceRoots = parseSourceRoots(baseDir, rootStr);
+        List<String> basePackages = parseBasePackages(basePackageStr);
 
         Integer overloadIndex = null;
         if (!isBlank(overloadStr)) {
@@ -104,22 +122,82 @@ public record FinderConfig(
             overloadIndex = parsed;
         }
 
-        Path sourceRoot = resolvePath(baseDir, rootStr.trim());
-        if (!Files.exists(sourceRoot) || !Files.isDirectory(sourceRoot)) {
-            throw new IllegalArgumentException("source.root 디렉터리가 존재하지 않습니다: " + sourceRoot);
-        }
-
         Path outputPath = isBlank(outStr) ? null : resolvePath(baseDir, outStr.trim());
 
         return new FinderConfig(
-                sourceRoot,
-                basePackage.trim(),
+                sourceRoots,
+                basePackages,
                 startClass.trim(),
                 startMethod.trim(),
                 overloadIndex,
                 outputPath,
                 maxDepth
         );
+    }
+
+    private static List<Path> parseSourceRoots(Path baseDir, String rawValue) {
+        List<String> tokens = splitCommaList(rawValue);
+        if (tokens.isEmpty()) {
+            throw new IllegalArgumentException("settings.ini에 필수 항목 'source.root'가 비어 있습니다.");
+        }
+        Set<Path> uniqueRoots = new LinkedHashSet<>();
+        for (String token : tokens) {
+            Path resolved = resolvePath(baseDir, token);
+            if (!Files.exists(resolved) || !Files.isDirectory(resolved)) {
+                throw new IllegalArgumentException("source.root 디렉터리가 존재하지 않습니다: " + resolved);
+            }
+            uniqueRoots.add(resolved);
+        }
+        return List.copyOf(uniqueRoots);
+    }
+
+    private static List<String> parseBasePackages(String rawValue) {
+        List<String> tokens = splitCommaList(rawValue);
+        if (tokens.isEmpty()) {
+            throw new IllegalArgumentException("settings.ini에 필수 항목 'base.package'가 비어 있습니다.");
+        }
+        Set<String> uniquePackages = new LinkedHashSet<>();
+        for (String token : tokens) {
+            if (!token.isEmpty()) {
+                uniquePackages.add(token);
+            }
+        }
+        if (uniquePackages.isEmpty()) {
+            throw new IllegalArgumentException("settings.ini에 필수 항목 'base.package'가 비어 있습니다.");
+        }
+        return List.copyOf(uniquePackages);
+    }
+
+    static List<String> splitCommaList(String raw) {
+        List<String> items = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        char activeQuote = 0;
+
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (activeQuote != 0) {
+                if (c == activeQuote) {
+                    activeQuote = 0;
+                }
+                current.append(c);
+            } else if (c == '"' || c == '\'') {
+                activeQuote = c;
+                current.append(c);
+            } else if (c == ',') {
+                String token = unquote(current.toString().trim());
+                if (!token.isEmpty()) {
+                    items.add(token);
+                }
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        String last = unquote(current.toString().trim());
+        if (!last.isEmpty()) {
+            items.add(last);
+        }
+        return items;
     }
 
     private static Map<String, String> parseIni(Path iniPath) throws IOException {
@@ -147,7 +225,11 @@ public record FinderConfig(
             }
 
             String key = trimmed.substring(0, eqIdx).trim();
-            String value = unquote(trimmed.substring(eqIdx + 1).trim());
+            String rawVal = trimmed.substring(eqIdx + 1).trim();
+            // For comma-separated multi-value keys, preserve per-item quotes for splitCommaList
+            String value = ("source.root".equals(key) || "base.package".equals(key))
+                    ? rawVal
+                    : unquote(rawVal);
 
             if (!KNOWN_KEYS.contains(key)) {
                 throw new IllegalArgumentException(

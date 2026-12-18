@@ -6,10 +6,12 @@
 # - 상대 경로(source.root, output.file)는 settings.ini 파일이 위치한 폴더를 기준으로 해석됩니다.
 
 [finder]
-# [필수] 분석할 Java 소스 루트 경로 (패키지 시작 디렉터리)
+# [필수] 분석할 Java 소스 루트 경로 (패키지 시작 디렉터리, 컴마(,)로 여러 프로젝트 경로 입력 가능)
+#        예: source.root = projA/src/main/java, projB/src/main/java
 source.root = src/main/java
 
-# [필수] 탐색 대상 패키지명 (하위 패키지 포함)
+# [필수] 탐색 대상 패키지명 (하위 패키지 포함, 컴마(,)로 여러 패키지 입력 가능)
+#        예: base.package = com.alpha, org.beta
 base.package = finder
 
 # [필수] 출발 클래스명 (단순명 또는 FQN, 예: Main 또는 finder.Main)

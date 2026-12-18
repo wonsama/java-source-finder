@@ -39,11 +39,16 @@ import javax.lang.model.element.Modifier;
 public final class ProjectIndexer {
 
     public ProjectIndex index(String basePackage, List<ParsedUnit> parsedUnits) {
+        return index(List.of(basePackage), parsedUnits);
+    }
+
+    public ProjectIndex index(List<String> basePackages, List<ParsedUnit> parsedUnits) {
         Map<String, ClassInfo> classesByFqn = new LinkedHashMap<>();
         Map<String, List<ClassInfo>> classesBySimpleName = new LinkedHashMap<>();
         Map<MethodKey, MethodInfo> methodsByKey = new LinkedHashMap<>();
+        List<String> duplicateWarnings = new ArrayList<>();
 
-        // Pass 1: Index all classes, fields, methods, imports
+        // Pass 1: Index all classes, fields, methods, imports (first source.root wins on duplicate FQN)
         for (ParsedUnit unit : parsedUnits) {
             CompilationUnitTree cu = unit.compilationUnit();
             String packageName = cu.getPackageName() == null ? "" : cu.getPackageName().toString();
@@ -59,7 +64,8 @@ public final class ProjectIndexer {
                             imports,
                             classesByFqn,
                             classesBySimpleName,
-                            methodsByKey
+                            methodsByKey,
+                            duplicateWarnings
                     );
                 }
             }
@@ -68,10 +74,10 @@ public final class ProjectIndexer {
         // Build temporary index to resolve type names in class hierarchy
         Map<String, List<String>> directSubtypes = new LinkedHashMap<>();
         ProjectIndex preliminary = new ProjectIndex(
-                basePackage, classesByFqn, classesBySimpleName, directSubtypes, methodsByKey
+                basePackages, classesByFqn, classesBySimpleName, directSubtypes, methodsByKey, duplicateWarnings
         );
 
-        // Pass 2: Resolve superclass and implemented interfaces within basePackage
+        // Pass 2: Resolve superclass and implemented interfaces within basePackages
         for (ClassInfo classInfo : classesByFqn.values()) {
             if (classInfo.getSuperClassRef() != null && !classInfo.getSuperClassRef().isUnknown()) {
                 preliminary.resolveTypeName(classInfo.getSuperClassRef().rawName(), classInfo)
@@ -91,7 +97,9 @@ public final class ProjectIndexer {
             }
         }
 
-        return new ProjectIndex(basePackage, classesByFqn, classesBySimpleName, directSubtypes, methodsByKey);
+        return new ProjectIndex(
+                basePackages, classesByFqn, classesBySimpleName, directSubtypes, methodsByKey, duplicateWarnings
+        );
     }
 
     private void indexClassTree(
@@ -102,7 +110,8 @@ public final class ProjectIndexer {
             ImportGroups imports,
             Map<String, ClassInfo> classesByFqn,
             Map<String, List<ClassInfo>> classesBySimpleName,
-            Map<MethodKey, MethodInfo> methodsByKey
+            Map<MethodKey, MethodInfo> methodsByKey,
+            List<String> duplicateWarnings
     ) {
         String simpleName = classTree.getSimpleName().toString();
         if (simpleName.isEmpty()) {
@@ -115,6 +124,14 @@ public final class ProjectIndexer {
             fqn = packageName + "." + simpleName;
         } else {
             fqn = simpleName;
+        }
+
+        // Classpath precedence: first source.root wins on duplicate FQN
+        if (classesByFqn.containsKey(fqn)) {
+            duplicateWarnings.add(
+                    "중복 클래스 FQN 무시 (앞선 source.root 우선): " + fqn + " (" + unit.filePath() + ")"
+            );
+            return;
         }
 
         ClassInfo.Kind kind = toClassKind(classTree.getKind());
@@ -181,7 +198,8 @@ public final class ProjectIndexer {
                         imports,
                         classesByFqn,
                         classesBySimpleName,
-                        methodsByKey
+                        methodsByKey,
+                        duplicateWarnings
                 );
             }
         }

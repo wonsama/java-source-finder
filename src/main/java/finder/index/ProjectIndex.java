@@ -17,30 +17,41 @@ import java.util.Set;
 
 public final class ProjectIndex {
 
-    private final String basePackage;
+    private final List<String> basePackages;
     private final Map<String, ClassInfo> classesByFqn;
     private final Map<String, List<ClassInfo>> classesBySimpleName;
     private final Map<String, List<String>> directSubtypes;
     private final Map<MethodKey, MethodInfo> methodsByKey;
+    private final List<String> duplicateWarnings;
     private final Map<String, List<ClassInfo>> concreteSubtypesCache = new HashMap<>();
     private final Map<String, Map<String, Optional<ClassInfo>>> typeResolutionCache = new HashMap<>();
 
     public ProjectIndex(
-            String basePackage,
+            List<String> basePackages,
             Map<String, ClassInfo> classesByFqn,
             Map<String, List<ClassInfo>> classesBySimpleName,
             Map<String, List<String>> directSubtypes,
-            Map<MethodKey, MethodInfo> methodsByKey
+            Map<MethodKey, MethodInfo> methodsByKey,
+            List<String> duplicateWarnings
     ) {
-        this.basePackage = basePackage;
+        this.basePackages = basePackages == null ? List.of() : List.copyOf(basePackages);
         this.classesByFqn = Collections.unmodifiableMap(new LinkedHashMap<>(classesByFqn));
         this.classesBySimpleName = Collections.unmodifiableMap(new LinkedHashMap<>(classesBySimpleName));
         this.directSubtypes = Collections.unmodifiableMap(new LinkedHashMap<>(directSubtypes));
         this.methodsByKey = Collections.unmodifiableMap(new LinkedHashMap<>(methodsByKey));
+        this.duplicateWarnings = duplicateWarnings == null ? List.of() : List.copyOf(duplicateWarnings);
     }
 
     public String getBasePackage() {
-        return basePackage;
+        return basePackages.isEmpty() ? "" : basePackages.get(0);
+    }
+
+    public List<String> getBasePackages() {
+        return basePackages;
+    }
+
+    public List<String> getDuplicateWarnings() {
+        return duplicateWarnings;
     }
 
     public boolean isInBasePackage(String fqn) {
@@ -69,11 +80,29 @@ public final class ProjectIndex {
             return exact;
         }
 
-        // Also try basePackage + "." + classNameInput
-        String prefixed = basePackage + "." + classNameInput;
-        ClassInfo withBase = classesByFqn.get(prefixed);
-        if (withBase != null) {
-            return withBase;
+        // Also try basePkg + "." + classNameInput across all basePackages
+        List<ClassInfo> prefixedMatches = new ArrayList<>();
+        for (String basePkg : basePackages) {
+            if (basePkg == null || basePkg.isEmpty()) {
+                continue;
+            }
+            ClassInfo withBase = classesByFqn.get(basePkg + "." + classNameInput);
+            if (withBase != null && !prefixedMatches.contains(withBase)) {
+                prefixedMatches.add(withBase);
+            }
+        }
+        if (prefixedMatches.size() == 1) {
+            return prefixedMatches.get(0);
+        }
+        if (prefixedMatches.size() > 1) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("클래스명 '").append(classNameInput)
+                    .append("'에 해당하는 클래스가 여러 패키지에 존재합니다. FQN으로 지정해 주세요:\n");
+            for (ClassInfo candidate : prefixedMatches) {
+                sb.append("  - ").append(candidate.getFqn())
+                        .append(" (").append(candidate.getRelativeFilePath()).append(")\n");
+            }
+            throw new IllegalArgumentException(sb.toString().trim());
         }
 
         // Try simple name lookup
@@ -114,7 +143,7 @@ public final class ProjectIndex {
         }
 
         throw new IllegalArgumentException(
-                "패키지 '" + basePackage + "' 하위에서 클래스를 찾을 수 없습니다: " + classNameInput
+                "패키지 '" + String.join(", ", basePackages) + "' 하위에서 클래스를 찾을 수 없습니다: " + classNameInput
         );
     }
 

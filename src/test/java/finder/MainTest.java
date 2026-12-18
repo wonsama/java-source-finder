@@ -19,6 +19,7 @@ public final class MainTest {
         testRuntimeIsJdk17();
         testIniParsingAndErrorHandling();
         testWindowsPathHandlingAndSymlinkSourceRoot();
+        testMultiSourceRootAndMultiBasePackage();
         testUncompiledSourcesFullScenario();
         testOverloadSelectionAndAmbiguity();
         testSimpleClassNameAmbiguityAndFqn();
@@ -156,6 +157,148 @@ public final class MainTest {
             } catch (UnsupportedOperationException | IOException ignored) {
                 // Skip symlink sub-check if OS/permissions disallow symlinks
             }
+        } finally {
+            deleteRecursively(tempDir);
+        }
+    }
+
+    private static void testMultiSourceRootAndMultiBasePackage() throws IOException {
+        Path tempDir = Files.createTempDirectory("jsf-test-multi-");
+        try {
+            Path projA = tempDir.resolve("proj a/src/main/java");
+            Path projB = tempDir.resolve("proj b/src/main/java");
+
+            // Project A: com.alpha.web.CheckoutController -> org.beta.api.PaymentGateway (in Project B!) + SharedUtil (duplicate FQN)
+            writeSource(projA, "com/alpha/web/CheckoutController.java", """
+                    package com.alpha.web;
+
+                    import com.alpha.common.SharedUtil;
+                    import org.beta.api.PaymentGateway;
+
+                    public class CheckoutController {
+                        private final PaymentGateway gateway;
+
+                        public CheckoutController(PaymentGateway gateway) {
+                            this.gateway = gateway;
+                        }
+
+                        public void checkout() {
+                            SharedUtil.format();
+                            gateway.charge();
+                        }
+                    }
+                    """);
+
+            // Duplicate FQN in Project A (FIRST source.root -> must win!)
+            writeSource(projA, "com/alpha/common/SharedUtil.java", """
+                    package com.alpha.common;
+
+                    public class SharedUtil {
+                        public static void format() {
+                            fromProjA();
+                        }
+                        private static void fromProjA() {}
+                    }
+                    """);
+
+            // Project B: org.beta.api.PaymentGateway + org.beta.impl.StripeGateway + LedgerClient
+            writeSource(projB, "org/beta/api/PaymentGateway.java", """
+                    package org.beta.api;
+
+                    public interface PaymentGateway {
+                        void charge();
+                    }
+                    """);
+
+            writeSource(projB, "org/beta/impl/StripeGateway.java", """
+                    package org.beta.impl;
+
+                    import org.beta.api.PaymentGateway;
+
+                    public class StripeGateway implements PaymentGateway {
+                        private final LedgerClient ledger;
+
+                        public StripeGateway(LedgerClient ledger) {
+                            this.ledger = ledger;
+                        }
+
+                        @Override
+                        public void charge() {
+                            ledger.record();
+                        }
+                    }
+                    """);
+
+            writeSource(projB, "org/beta/impl/LedgerClient.java", """
+                    package org.beta.impl;
+
+                    public class LedgerClient {
+                        public void record() {}
+                    }
+                    """);
+
+            // Duplicate FQN in Project B (SECOND source.root -> must be ignored with warning!)
+            writeSource(projB, "com/alpha/common/SharedUtil.java", """
+                    package com.alpha.common;
+
+                    public class SharedUtil {
+                        public static void format() {
+                            fromProjB();
+                        }
+                        private static void fromProjB() {}
+                    }
+                    """);
+
+            // Test quoted paths with spaces + comma-separated source.root and base.package
+            Path iniPath = writeIni(tempDir, """
+                    [finder]
+                    source.root = "proj a/src/main/java", "proj b/src/main/java"
+                    base.package = com.alpha, org.beta
+                    start.class = CheckoutController
+                    start.method = checkout
+                    """);
+
+            FinderConfig cfg = FinderConfig.loadFromFile(iniPath);
+            assert cfg.sourceRoots().size() == 2 : "Expected 2 sourceRoots, got " + cfg.sourceRoots().size();
+            assert cfg.basePackages().size() == 2 : "Expected 2 basePackages, got " + cfg.basePackages().size();
+
+            AnalysisOutput out = new JavaSourceFinder().analyze(cfg);
+            CallTreeResult tree = out.tree();
+
+            // 1. Cross-project + cross-package interface dispatch: projA -> projB StripeGateway -> LedgerClient
+            CallNode chargeCall = findCall(tree.calls(), "org.beta.impl.StripeGateway", "charge");
+            assert chargeCall != null : "Cross-project PaymentGateway.charge should dispatch to org.beta.impl.StripeGateway";
+            assert "org.beta.api.PaymentGateway".equals(chargeCall.viaInterface());
+            assert findCall(chargeCall.children(), "org.beta.impl.LedgerClient", "record") != null
+                    : "Expected LedgerClient.record inside StripeGateway.charge";
+
+            // 2. Duplicate FQN: first source.root (projA) wins + warning emitted
+            CallNode formatCall = findCall(tree.calls(), "com.alpha.common.SharedUtil", "format");
+            assert formatCall != null : "SharedUtil.format should be tracked";
+            assert findCall(formatCall.children(), "com.alpha.common.SharedUtil", "fromProjA") != null
+                    : "First source.root (projA) implementation should win on duplicate FQN";
+            assert findCall(formatCall.children(), "com.alpha.common.SharedUtil", "fromProjB") == null
+                    : "Second source.root (projB) duplicate FQN should be ignored";
+            assert out.warnings().stream().anyMatch(w -> w.contains("com.alpha.common.SharedUtil"))
+                    : "Expected duplicate FQN warning, got " + out.warnings();
+
+            // 3. Missing second source.root must fail fast with clear error
+            Path missingIni = tempDir.resolve("missing-second.ini");
+            Files.writeString(missingIni, """
+                    [finder]
+                    source.root = "proj a/src/main/java", "proj-nonexistent/src/main/java"
+                    base.package = com.alpha, org.beta
+                    start.class = CheckoutController
+                    start.method = checkout
+                    """, StandardCharsets.UTF_8);
+            boolean threwMissing = false;
+            try {
+                FinderConfig.loadFromFile(missingIni);
+            } catch (IllegalArgumentException e) {
+                threwMissing = true;
+                assert e.getMessage().contains("proj-nonexistent") : "Unexpected error: " + e.getMessage();
+            }
+            assert threwMissing : "Expected error when any source.root directory does not exist";
         } finally {
             deleteRecursively(tempDir);
         }

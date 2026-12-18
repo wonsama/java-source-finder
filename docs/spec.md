@@ -83,8 +83,8 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
 
 | 키 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
-| `source.root` | 예 | - | Java 소스 루트 디렉터리 경로 (상대 경로는 `settings.ini` 위치 기준 해석) |
-| `base.package` | 예 | - | 탐색 대상 패키지명 (해당 패키지 및 하위 패키지 포함) |
+| `source.root` | 예 | - | Java 소스 루트 디렉터리 경로 — 컴마(`,`)로 여러 프로젝트 경로 입력 가능 (공백 포함 경로는 항목별 따옴표 지원, 상대 경로는 `settings.ini` 기준) |
+| `base.package` | 예 | - | 탐색 대상 패키지명 — 컴마(`,`)로 여러 패키지 입력 가능 (각 패키지 및 하위 패키지 포함) |
 | `start.class` | 예 | - | 출발 클래스명 (단순명 또는 FQN, 중첩 클래스 `Outer.Inner` 지원) |
 | `start.method` | 예 | - | 출발 메소드명 (`name` 또는 `name#번호`, 생성자는 `<init>` 또는 클래스 단순명) |
 | `overload.index` | 아니오 | 미지정 | 클래스 내 선언 순서 기준 오버로드 번호 (`1..n`) |
@@ -97,10 +97,12 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
   - `JavaSourceParser`는 `toRealPath()` 정규화 및 안전 `relativize()` 폴백으로 Windows Junction·심볼릭 링크·드라이브 대소문자 차이를 방어.
 - **Windows 실행 스크립트**: `scripts/build.bat` (컴파일 및 JAR 패키징, `@argfile` 슬래시 정규화로 긴 경로·공백 경로 안전 처리), `scripts/run.bat` (UTF-8 콘솔 실행), `scripts/test.bat` (`;` 클래스패스 테스트 실행).
 
-### 4.2 패키지 필터링 규칙
-- 탐색 시작 디렉터리: `sourceRoot/basePackage(경로 변환)`이 존재하면 해당 하위 디렉터리만 스캔, 없으면 `sourceRoot` 전체를 스캔
-- AST의 `package` 선언부가 `pkg.equals(basePackage) || pkg.startsWith(basePackage + ".")`인 파일만 인덱싱 (`com.demo` 지정 시 `com.demoextra` 오매칭 방지)
-- 대상 패키지 외부 클래스에 대한 호출은 모두 무시
+### 4.2 다중 루트 및 패키지 필터링 규칙
+- 각 `source.root`에서 지정된 `base.package` 하위 디렉터리가 존재하면 해당 하위만 스캔하고, 해당 루트에 일치하는 패키지 폴더가 하나도 없으면 루트 전체를 폴백 스캔
+- 여러 `source.root` 간 중복 수집되는 파일은 `toRealPath()` 기준으로 중복 제거 후 단일 `JavacTask.parse()` 배치로 통합 파싱
+- AST의 `package` 선언부가 지정된 `base.package` 목록 중 하나라도 `pkg.equals(base) || pkg.startsWith(base + ".")`를 만족하는 파일만 인덱싱 (`com.demo` 지정 시 `com.demoextra` 오매칭 방지)
+- 서로 다른 `source.root`에 동일 FQN 클래스가 중복 존재하면 **앞에 지정된 `source.root` 우선 유지**(classpath 관례)하고 `stderr`에 `[WARN]` 경고 출력
+- 대상 패키지 목록 외부 클래스에 대한 호출은 모두 무시
 
 ### 4.3 출발 클래스 및 오버로드 메소드 선택 규칙
 - **클래스 해석 우선순위**:
@@ -227,6 +229,7 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
 1. `testRuntimeIsJdk17`: 실행 런타임이 JDK 17인지 검증
 2. `testIniParsingAndErrorHandling`: `settings.ini` 미존재 시 `settings.ini.sample` 안내, UTF-8 BOM/주석(`#`, `;`)/섹션/따옴표/상대 경로/`start.method = execute#2` 파싱, 미등록 키 오류 검증
 3. `testWindowsPathHandlingAndSymlinkSourceRoot`: Windows 스타일 `\` 상대 경로(`src\nested`, `out\sub\result.json`)의 macOS/Linux 호환, POSIX에서 Windows 드라이브 절대 경로(`C:\...`) 명확 오류 안내, 심볼릭 링크 `source.root`의 안전한 `relativize()` 검증
+4. `testMultiSourceRootAndMultiBasePackage`: 공백·따옴표 포함 다중 `source.root` 및 다중 `base.package` 컴마 파싱, 프로젝트·패키지 간 인터페이스→구현체 호출 추적, 동일 FQN 중복 시 앞선 `source.root` 우선 및 `[WARN]` 기록, 미존재 루트 즉시 오류 검증
 3. `testUncompiledSourcesFullScenario`:
    - 존재하지 않는 외부 프레임워크/Lombok import를 포함한 미컴파일 소스 파싱
    - 명시적 Getter/Setter, Lombok `@Getter`/`@Setter`, `record` 접근자 제외 검증
@@ -256,6 +259,7 @@ CLI 인자 입력을 사용하지 않고 프로젝트 루트의 `settings.ini` �
 
 #### HTML 트리-노드 뷰어 구현 완료 (`html/jsf.*` + `scripts/minify.py`)
 - **레이아웃 (시안 D · Flame & Split IDE)**: 상단 HiDPI HTML `<canvas>` Icicle/Flame 호출 맵 + 하단 좌측 Call Hierarchy Tree + 하단 우측 Call Stack & Inspector (상하/좌우 리사이저 지원)
+- **Icicle 수평 확대/축소 & 패닝**: `ICICLE CALL MAP` 헤더의 지수 곡선 슬라이더(`100% ~ 1200%`, `−`/`+` 버튼 및 배율 클릭 `100%` 복원), `Ctrl/Cmd+휠`(트랙패드 핀치 줌), 캔버스 드래그 패닝, `Shift+휠`/좌우 스크롤, 가로 뷰포트 컬링 및 좌측 고정 라벨, 하단 수평 스크롤바 인디케이터 지원
 - **외부 의존성 0개**: `html/jsf.html`, `html/jsf.css`, `html/jsf.js`, `html/jsf.svg` (Google Material Symbols Outlined `<symbol>` 스프라이트 + `file://` CORS 대비 인라인 폴백)
 - **Minifier 스크립트**: `scripts/minify.py` (순수 Python 3 표준 라이브러리)로 `html/jsf.min.{html,css,js,svg}` 자동 생성 (`make minify-html`)
 - **다크 / 라이트 테마 토글**: `data-theme="dark|light"` + `localStorage` 저장 + Canvas 실시간 팔레트 재렌더링

@@ -24,7 +24,9 @@
     "icon-interface": "M680-120q-50 0-85-35t-35-85q0-6 1-12l-131-76q-16 14-36.5 21t-43.5 7q-50 0-85-35t-35-85q0-50 35-85t85-35q23 0 43.5 7t36.5 21l131-76q-1-6-1-12 0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35q-23 0-43.5-7T590-656l-131 76q1 6 1 12t-1 12l131 76q16-14 36.5-21t43.5-7q50 0 85 35t35 85q0 50-35 85t-85 35Z",
     "icon-code": "M320-240 80-480l240-240 57 57-184 184 183 183-56 56Zm320 0-57-57 184-184-183-183 56-56 240 240-240 240Z",
     "icon-zoom-reset": "M120-120v-240h80v104l124-124 56 56-124 124h104v80H120Zm480 0v-80h104L580-324l56-56 124 124v-104h80v240H600ZM324-580 200-704v104h-80v-240h240v80H256l124 124-56 56Zm312 0-56-56 124-124H600v-80h240v240h-80v-104L636-580Z",
-    "icon-visibility-off": "m644-428-58-58q9-47-27-88t-93-32l-58-58q17-8 34.5-12t37.5-4q75 0 127.5 52.5T660-500q0 20-4 37.5T644-428Zm128 126-58-56q38-29 67.5-63.5T832-500q-50-101-143.5-160.5T480-720q-29 0-57 4t-55 12l-62-62q41-17 84-25.5t90-8.5q151 0 269 83.5T920-500q-23 59-60.5 109.5T772-302Zm20 246L624-222q-35 11-70.5 16.5T480-200q-151 0-269-83.5T40-500q21-53 53-98.5t73-81.5L56-792l56-56 736 736-56 56ZM222-624q-29 26-53 57t-41 67q50 101 143.5 160.5T480-280q20 0 39-2.5t39-5.5l-36-38q-11 3-21 4.5t-21 1.5q-75 0-127.5-52.5T300-500q0-11 1.5-21t4.5-21l-84-82Zm319 93Zm-151 75Z"
+    "icon-visibility-off": "m644-428-58-58q9-47-27-88t-93-32l-58-58q17-8 34.5-12t37.5-4q75 0 127.5 52.5T660-500q0 20-4 37.5T644-428Zm128 126-58-56q38-29 67.5-63.5T832-500q-50-101-143.5-160.5T480-720q-29 0-57 4t-55 12l-62-62q41-17 84-25.5t90-8.5q151 0 269 83.5T920-500q-23 59-60.5 109.5T772-302Zm20 246L624-222q-35 11-70.5 16.5T480-200q-151 0-269-83.5T40-500q21-53 53-98.5t73-81.5L56-792l56-56 736 736-56 56ZM222-624q-29 26-53 57t-41 67q50 101 143.5 160.5T480-280q20 0 39-2.5t39-5.5l-36-38q-11 3-21 4.5t-21 1.5q-75 0-127.5-52.5T300-500q0-11 1.5-21t4.5-21l-84-82Zm319 93Zm-151 75Z",
+    "icon-zoom-in": "M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Zm-40-60v-80h-80v-80h80v-80h80v80h80v80h-80v80h-80Z",
+    "icon-zoom-out": "M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400ZM280-540v-80h200v80H280Z"
   };
 
   const state = {
@@ -54,9 +56,15 @@
     searchMatchIds: new Set(),
     searchAncestorIds: new Set(),
     focusOnly: false,
+    icicleZoom: 1,
+    icicleScrollX: 0,
     icicleScrollY: 0,
+    icicleContentWidth: 0,
     icicleContentHeight: 0,
     icicleHitRows: new Map(),
+    lastSelectedRect: null,
+    isDraggingCanvas: false,
+    suppressNextCanvasClick: false,
     icicleRafId: 0,
     searchDebounceId: 0,
     inlineIconsActive: false,
@@ -121,6 +129,10 @@
     dom.tooltip = qs("canvas-tooltip");
     dom.icicleFilterBadge = qs("icicle-filter-badge");
     dom.zoomIndicator = qs("zoom-indicator");
+    dom.btnZoomOut = qs("btn-zoom-out");
+    dom.icicleZoomSlider = qs("icicle-zoom-slider");
+    dom.btnZoomIn = qs("btn-zoom-in");
+    dom.btnZoomLabel = qs("btn-zoom-label");
     dom.btnZoomReset = qs("btn-zoom-reset");
     dom.packageLegend = qs("package-legend");
 
@@ -535,7 +547,10 @@
     state.searchMatchIds = new Set();
     state.searchAncestorIds = new Set();
     state.focusOnly = false;
+    state.icicleZoom = 1;
+    state.icicleScrollX = 0;
     state.icicleScrollY = 0;
+    state.lastSelectedRect = null;
     state.expandedIds = new Set();
 
     // Auto-expand root (and depth 1 if tree is moderate)
@@ -1087,21 +1102,84 @@
     }
   }
 
+  const ICICLE_MIN_ZOOM = 1;
+  const ICICLE_MAX_ZOOM = 12;
+
+  function sliderToZoom(sliderVal) {
+    const t = Math.max(0, Math.min(100, Number(sliderVal) || 0)) / 100;
+    return Math.pow(ICICLE_MAX_ZOOM, t);
+  }
+
+  function zoomToSlider(zoom) {
+    const clamped = Math.max(ICICLE_MIN_ZOOM, Math.min(ICICLE_MAX_ZOOM, zoom));
+    return Math.round((Math.log(clamped) / Math.log(ICICLE_MAX_ZOOM)) * 100);
+  }
+
+  function setIcicleZoom(nextZoom, anchorClientX) {
+    if (!state.root) return;
+    const clamped = Math.max(ICICLE_MIN_ZOOM, Math.min(ICICLE_MAX_ZOOM, nextZoom));
+    const wrapRect = dom.canvasWrap.getBoundingClientRect();
+    const wrapW = Math.max(100, Math.floor(wrapRect.width));
+    const baseW = Math.max(40, wrapW - ICICLE_PAD_X * 2);
+
+    const oldContentW = baseW * state.icicleZoom;
+    const newContentW = baseW * clamped;
+
+    let anchorX = wrapW / 2;
+    if (typeof anchorClientX === "number") {
+      anchorX = Math.max(0, Math.min(wrapW, anchorClientX - wrapRect.left));
+    } else if (state.lastSelectedRect &&
+               state.lastSelectedRect.x2 >= 0 &&
+               state.lastSelectedRect.x <= wrapW) {
+      const visLeft = Math.max(0, state.lastSelectedRect.x);
+      const visRight = Math.min(wrapW, state.lastSelectedRect.x2);
+      anchorX = (visLeft + visRight) / 2;
+    }
+
+    const ratio = oldContentW > 0
+      ? (anchorX - ICICLE_PAD_X + state.icicleScrollX) / oldContentW
+      : 0;
+    const maxScrollX = Math.max(0, newContentW - baseW);
+
+    state.icicleZoom = clamped;
+    state.icicleScrollX = Math.max(0, Math.min(maxScrollX, ratio * newContentW - (anchorX - ICICLE_PAD_X)));
+    if (clamped <= 1.001) {
+      state.icicleZoom = 1;
+      state.icicleScrollX = 0;
+    }
+
+    updateZoomUi();
+    scheduleIcicleRender();
+  }
+
   function setZoomRoot(node) {
     if (!state.root) return;
     state.zoomRoot = node || state.root;
+    state.icicleZoom = 1;
+    state.icicleScrollX = 0;
     state.icicleScrollY = 0;
+    state.lastSelectedRect = null;
     updateZoomUi();
     renderIcicle();
   }
 
   function updateZoomUi() {
-    const zoomed = state.zoomRoot && state.root && state.zoomRoot.id !== state.root.id;
-    dom.btnZoomReset.classList.toggle("hidden", !zoomed);
-    dom.zoomIndicator.classList.toggle("hidden", !zoomed);
-    if (zoomed) {
+    const subtreeZoomed = state.zoomRoot && state.root && state.zoomRoot.id !== state.root.id;
+    const scaleZoomed = state.icicleZoom > 1.001;
+    const anyZoomed = Boolean(subtreeZoomed || scaleZoomed);
+
+    dom.btnZoomReset.classList.toggle("hidden", !anyZoomed);
+    dom.zoomIndicator.classList.toggle("hidden", !subtreeZoomed);
+    if (subtreeZoomed) {
       dom.zoomIndicator.textContent = "Zoom: " + state.zoomRoot.simpleClass + "." + state.zoomRoot.methodName;
     }
+
+    const pct = Math.round(state.icicleZoom * 100);
+    dom.icicleZoomSlider.value = String(zoomToSlider(state.icicleZoom));
+    dom.btnZoomLabel.textContent = pct + "%";
+    dom.btnZoomLabel.classList.toggle("is-zoomed", scaleZoomed);
+    dom.btnZoomOut.disabled = !scaleZoomed;
+    dom.btnZoomIn.disabled = state.icicleZoom >= ICICLE_MAX_ZOOM - 0.01;
   }
 
   /* --------------------------------------------------------------------------
@@ -1198,15 +1276,23 @@
     const baseDepth = zoomNode.depth;
     const levels = (zoomNode.visibleMaxDepth - baseDepth) + 1;
 
-    const totalHeight = ICICLE_PAD_Y * 2 + levels * ICICLE_ROW_PITCH;
+    const baseRootW = Math.max(40, w - ICICLE_PAD_X * 2);
+    const zoomedRootW = baseRootW * state.icicleZoom;
+    state.icicleContentWidth = zoomedRootW + ICICLE_PAD_X * 2;
+
+    const maxScrollX = Math.max(0, zoomedRootW - baseRootW);
+    if (state.icicleScrollX > maxScrollX) state.icicleScrollX = maxScrollX;
+    if (state.icicleScrollX < 0) state.icicleScrollX = 0;
+
+    const totalHeight = ICICLE_PAD_Y * 2 + levels * ICICLE_ROW_PITCH + (maxScrollX > 0 ? 8 : 0);
     state.icicleContentHeight = totalHeight;
 
-    const maxScroll = Math.max(0, totalHeight - h);
-    if (state.icicleScrollY > maxScroll) state.icicleScrollY = maxScroll;
+    const maxScrollY = Math.max(0, totalHeight - h);
+    if (state.icicleScrollY > maxScrollY) state.icicleScrollY = maxScrollY;
     if (state.icicleScrollY < 0) state.icicleScrollY = 0;
 
     const hitRows = new Map();
-    const availRootW = Math.max(40, w - ICICLE_PAD_X * 2);
+    let selectedRect = null;
     const monoFont = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
     const fontMethod = "600 11px " + monoFont;
     const fontClass = "10px " + monoFont;
@@ -1219,6 +1305,9 @@
 
     function drawNode(node, x, width) {
       if (width < 1.2 || node.visibleSubtreeSize <= 0) return;
+      // Viewport horizontal culling (skip entire off-screen subtrees!)
+      if (x + width < 0 || x > w) return;
+
       const relDepth = node.depth - baseDepth;
       const y = ICICLE_PAD_Y + relDepth * ICICLE_ROW_PITCH - state.icicleScrollY;
 
@@ -1265,7 +1354,7 @@
         ctx.fill();
 
         // Left group accent stripe for non-current readable bars
-        if (drawW >= 8 && vState !== "current") {
+        if (drawW >= 8 && vState !== "current" && x >= -3) {
           ctx.fillStyle = node.recursive ? pal.danger : (node.truncated ? pal.warn : gPal.t300);
           ctx.fillRect(x, y + 2, 3, ICICLE_ROW_H - 4);
         }
@@ -1279,22 +1368,32 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Labels (O(1) monospace slice, only when wide enough to read)
-        if (drawW >= 38) {
-          const textX = x + (vState === "current" ? 6 : 8);
-          const maxTextW = drawW - 12;
-          const suffix = node.recursive ? " ↻" : (node.truncated ? " …" : "");
+        // Sticky left-edge label so zoomed-in wide ancestor bars stay readable!
+        const visLeft = Math.max(x, 0);
+        const visRight = Math.min(x + drawW, w);
+        const visW = visRight - visLeft;
+        if (visW >= 38) {
+          const leftPad = x < 0 ? 8 : (vState === "current" ? 6 : 8);
+          const textX = visLeft + leftPad;
+          const maxTextW = visRight - textX - 4;
+          if (maxTextW >= 20) {
+            const suffix = node.recursive ? " ↻" : (node.truncated ? " …" : "");
 
-          ctx.fillStyle = textColor;
-          ctx.font = fontMethod;
-          ctx.fillText(clipMonospaceText(node.methodName + suffix, maxTextW, charWMethod), textX, y + 13);
+            ctx.fillStyle = textColor;
+            ctx.font = fontMethod;
+            ctx.fillText(clipMonospaceText(node.methodName + suffix, maxTextW, charWMethod), textX, y + 13);
 
-          ctx.fillStyle = subColor;
-          ctx.globalAlpha = alpha * (vState === "current" ? 0.85 : 0.9);
-          ctx.font = fontClass;
-          ctx.fillText(clipMonospaceText(node.simpleClass, maxTextW, charWClass), textX, y + 25);
+            ctx.fillStyle = subColor;
+            ctx.globalAlpha = alpha * (vState === "current" ? 0.85 : 0.9);
+            ctx.font = fontClass;
+            ctx.fillText(clipMonospaceText(node.simpleClass, maxTextW, charWClass), textX, y + 25);
+          }
         }
         ctx.restore();
+
+        if (state.selectedNode && node.id === state.selectedNode.id) {
+          selectedRect = { x: x, x2: x + drawW };
+        }
 
         let bucket = hitRows.get(relDepth);
         if (!bucket) {
@@ -1315,23 +1414,36 @@
             const ch = node.children[i];
             if (ch.visibleSubtreeSize <= 0) continue;
             const cw = (ch.visibleSubtreeSize / totalChildWeight) * width;
-            drawNode(ch, cx, cw);
+            if (cx + cw >= 0 && cx <= w) {
+              drawNode(ch, cx, cw);
+            }
             cx += cw;
           }
         }
       }
     }
 
-    drawNode(zoomNode, ICICLE_PAD_X, availRootW);
+    drawNode(zoomNode, ICICLE_PAD_X - state.icicleScrollX, zoomedRootW);
     state.icicleHitRows = hitRows;
+    state.lastSelectedRect = selectedRect;
 
-    // Subtle vertical scrollbar indicator if content overflows
+    // Subtle vertical scrollbar indicator if content overflows vertically
     if (totalHeight > h) {
-      const trackH = h - 12;
+      const trackH = h - (maxScrollX > 0 ? 18 : 12);
       const thumbH = Math.max(24, (h / totalHeight) * trackH);
       const thumbY = 6 + (state.icicleScrollY / (totalHeight - h)) * (trackH - thumbH);
       ctx.fillStyle = pal.borderStrong;
       roundRectPath(ctx, w - 6, thumbY, 4, thumbH, 2);
+      ctx.fill();
+    }
+
+    // Subtle horizontal scrollbar indicator if zoomed horizontally
+    if (maxScrollX > 0) {
+      const trackW = w - (totalHeight > h ? 18 : 12);
+      const thumbW = Math.max(28, (baseRootW / zoomedRootW) * trackW);
+      const thumbX = 6 + (state.icicleScrollX / maxScrollX) * (trackW - thumbW);
+      ctx.fillStyle = pal.borderStrong;
+      roundRectPath(ctx, thumbX, h - 6, thumbW, 4, 2);
       ctx.fill();
     }
   }
@@ -2120,12 +2232,76 @@
       copyTextToClipboard(buildDescendantsText(target), "하위노드 전체(" + target.visibleSubtreeSize + "개)를 복사했습니다.");
     });
 
-    // Icicle Canvas Interactions
+    // Icicle Zoom Slider & Step Buttons
+    dom.icicleZoomSlider.addEventListener("input", function () {
+      setIcicleZoom(sliderToZoom(dom.icicleZoomSlider.value));
+    });
+
+    dom.btnZoomIn.addEventListener("click", function () {
+      setIcicleZoom(state.icicleZoom * 1.25);
+    });
+
+    dom.btnZoomOut.addEventListener("click", function () {
+      setIcicleZoom(state.icicleZoom / 1.25);
+    });
+
+    dom.btnZoomLabel.addEventListener("click", function () {
+      setIcicleZoom(1);
+    });
+
+    // Icicle Canvas Interactions (Hover, Drag-Pan, Click, DblClick, Wheel/Pinch Zoom)
+    dom.canvas.addEventListener("mousedown", function (ev) {
+      if (!state.root || ev.button !== 0) return;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const initScrollX = state.icicleScrollX;
+      const initScrollY = state.icicleScrollY;
+      let didDrag = false;
+
+      function onDragMove(e) {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!didDrag && Math.hypot(dx, dy) < 5) return;
+
+        const wrapW = dom.canvasWrap.clientWidth;
+        const wrapH = dom.canvasWrap.clientHeight;
+        const maxScrollX = Math.max(0, state.icicleContentWidth - wrapW);
+        const maxScrollY = Math.max(0, state.icicleContentHeight - wrapH);
+        if (maxScrollX <= 0 && maxScrollY <= 0) return;
+
+        didDrag = true;
+        state.isDraggingCanvas = true;
+        dom.tooltip.classList.add("hidden");
+        dom.canvas.style.cursor = "grabbing";
+        state.icicleScrollX = Math.max(0, Math.min(maxScrollX, initScrollX - dx));
+        state.icicleScrollY = Math.max(0, Math.min(maxScrollY, initScrollY - dy));
+        scheduleIcicleRender();
+      }
+
+      function onDragUp() {
+        window.removeEventListener("mousemove", onDragMove);
+        window.removeEventListener("mouseup", onDragUp);
+        if (didDrag) {
+          state.isDraggingCanvas = false;
+          state.suppressNextCanvasClick = true;
+          dom.canvas.style.cursor = "default";
+          setTimeout(function () {
+            state.suppressNextCanvasClick = false;
+          }, 0);
+        }
+      }
+
+      window.addEventListener("mousemove", onDragMove);
+      window.addEventListener("mouseup", onDragUp);
+    });
+
     dom.canvas.addEventListener("mousemove", function (ev) {
-      if (!state.root) return;
+      if (!state.root || state.isDraggingCanvas) return;
       const rect = dom.canvas.getBoundingClientRect();
       const hit = hitTestIcicle(ev.clientX - rect.left, ev.clientY - rect.top);
-      dom.canvas.style.cursor = hit ? "pointer" : "default";
+      const canPan = state.icicleContentWidth > dom.canvasWrap.clientWidth ||
+        state.icicleContentHeight > dom.canvasWrap.clientHeight;
+      dom.canvas.style.cursor = hit ? "pointer" : (canPan ? "grab" : "default");
       if (hit !== state.hoveredNode) {
         state.hoveredNode = hit;
         scheduleIcicleRender();
@@ -2134,6 +2310,7 @@
     });
 
     dom.canvas.addEventListener("mouseleave", function () {
+      if (state.isDraggingCanvas) return;
       if (state.hoveredNode) {
         state.hoveredNode = null;
         scheduleIcicleRender();
@@ -2143,6 +2320,10 @@
 
     dom.canvas.addEventListener("click", function (ev) {
       if (!state.root) return;
+      if (state.suppressNextCanvasClick) {
+        state.suppressNextCanvasClick = false;
+        return;
+      }
       const rect = dom.canvas.getBoundingClientRect();
       const hit = hitTestIcicle(ev.clientX - rect.left, ev.clientY - rect.top);
       if (hit) {
@@ -2162,13 +2343,43 @@
 
     dom.canvas.addEventListener("wheel", function (ev) {
       if (!state.root) return;
-      const wrapH = dom.canvasWrap.clientHeight;
-      if (state.icicleContentHeight > wrapH) {
+
+      // Ctrl/Cmd + Wheel or Trackpad Pinch-to-Zoom -> smooth horizontal zoom toward cursor
+      if (ev.ctrlKey || ev.metaKey) {
         ev.preventDefault();
-        state.icicleScrollY = Math.max(
-          0,
-          Math.min(state.icicleContentHeight - wrapH, state.icicleScrollY + ev.deltaY)
-        );
+        dom.tooltip.classList.add("hidden");
+        const factor = Math.exp(-ev.deltaY * 0.008);
+        setIcicleZoom(state.icicleZoom * factor, ev.clientX);
+        return;
+      }
+
+      const wrapW = dom.canvasWrap.clientWidth;
+      const wrapH = dom.canvasWrap.clientHeight;
+      const maxScrollX = Math.max(0, state.icicleContentWidth - wrapW);
+      const maxScrollY = Math.max(0, state.icicleContentHeight - wrapH);
+
+      const dx = (ev.shiftKey && ev.deltaX === 0) ? ev.deltaY : ev.deltaX;
+      const dy = (ev.shiftKey && ev.deltaX === 0) ? 0 : ev.deltaY;
+      let scrolled = false;
+
+      if (maxScrollX > 0 && dx !== 0) {
+        const nextX = Math.max(0, Math.min(maxScrollX, state.icicleScrollX + dx));
+        if (nextX !== state.icicleScrollX) {
+          state.icicleScrollX = nextX;
+          scrolled = true;
+        }
+        ev.preventDefault();
+      }
+      if (maxScrollY > 0 && dy !== 0) {
+        const nextY = Math.max(0, Math.min(maxScrollY, state.icicleScrollY + dy));
+        if (nextY !== state.icicleScrollY) {
+          state.icicleScrollY = nextY;
+          scrolled = true;
+        }
+        ev.preventDefault();
+      }
+      if (scrolled) {
+        dom.tooltip.classList.add("hidden");
         scheduleIcicleRender();
       }
     }, { passive: false });
@@ -2189,7 +2400,7 @@
           closeAllCombos();
         } else if (document.activeElement === dom.searchInput) {
           dom.searchInput.blur();
-        } else if (state.zoomRoot && state.zoomRoot.id !== state.root.id) {
+        } else if ((state.zoomRoot && state.zoomRoot.id !== state.root.id) || state.icicleZoom > 1.001) {
           setZoomRoot(state.root);
         } else {
           selectNode(state.root, { scrollTree: false });

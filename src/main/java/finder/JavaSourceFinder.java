@@ -16,7 +16,8 @@ public final class JavaSourceFinder {
 
     public record AnalysisOutput(
             CallTreeResult tree,
-            List<String> parseDiagnostics
+            List<String> parseDiagnostics,
+            List<String> warnings
     ) {
     }
 
@@ -24,15 +25,16 @@ public final class JavaSourceFinder {
     private final ProjectIndexer indexer = new ProjectIndexer();
 
     public AnalysisOutput analyze(FinderConfig config) throws IOException {
-        ParseResult parseResult = parser.parsePackageSources(config.sourceRoot(), config.basePackage());
+        ParseResult parseResult = parser.parsePackageSources(config.sourceRoots(), config.basePackages());
         if (parseResult.units().isEmpty()) {
             throw new IllegalArgumentException(
-                    "패키지 '" + config.basePackage() + "' 하위에서 분석할 .java 파일을 찾지 못했습니다 (root: "
-                            + config.sourceRoot() + ")."
+                    "패키지 '" + String.join(", ", config.basePackages())
+                            + "' 하위에서 분석할 .java 파일을 찾지 못했습니다 (roots: "
+                            + config.sourceRoots() + ")."
             );
         }
 
-        ProjectIndex index = indexer.index(config.basePackage(), parseResult.units());
+        ProjectIndex index = indexer.index(config.basePackages(), parseResult.units());
         ClassInfo startClass = index.resolveStartClass(config.startClass());
         MethodInfo startMethod = index.resolveStartMethod(
                 startClass, config.startMethod(), config.overloadIndex()
@@ -40,6 +42,6 @@ public final class JavaSourceFinder {
 
         CallTreeBuilder builder = new CallTreeBuilder(index, config.maxDepth());
         CallTreeResult tree = builder.build(startClass, startMethod);
-        return new AnalysisOutput(tree, parseResult.diagnostics());
+        return new AnalysisOutput(tree, parseResult.diagnostics(), index.getDuplicateWarnings());
     }
 }

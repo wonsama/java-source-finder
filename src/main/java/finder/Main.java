@@ -40,8 +40,11 @@ public final class Main {
             JavaSourceFinder finder = new JavaSourceFinder();
             AnalysisOutput output = finder.analyze(config);
 
-            for (String warning : output.parseDiagnostics()) {
-                System.err.println("[WARN] 구문 오류 감지: " + warning);
+            for (String diag : output.parseDiagnostics()) {
+                System.err.println("[WARN] 구문 오류 감지: " + diag);
+            }
+            for (String warn : output.warnings()) {
+                System.err.println("[WARN] " + warn);
             }
 
             String json = JsonSerializer.toJson(output.tree());

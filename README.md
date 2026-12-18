@@ -6,7 +6,7 @@
 
 - **미컴파일 소스 분석**: JDK 17 표준 `JavacTask.parse()`를 사용하여 외부 라이브러리 JAR이나 컴파일 결과 없이 `.java` 소스만으로 AST 분석
 - **`settings.ini` 기반 설정**: 프로젝트 루트의 `settings.ini` 파일에서 분석 대상과 옵션을 읽어 실행 (CLI 인자 없음)
-- **패키지 범위 제한**: 지정한 `base.package` 및 하위 패키지에 정의된 클래스/메소드만 추적
+- **멀티 프로젝트 & 다중 패키지 범위 지원**: `source.root`와 `base.package`에 컴마(`,`)로 여러 프로젝트 경로·패키지를 지정해 프로젝트 경계를 넘는 호출 관계까지 통합 추적 (중복 FQN은 먼저 지정된 `source.root` 우선)
 - **인터페이스 / 상속 탐색**: 인터페이스 및 추상 클래스 메소드 호출 시 대상 패키지 내 구현체(`implements`)와 상속 계층(`extends`, `super`)까지 추적 (구현체가 없는 Repository/Mapper 인터페이스는 리프 노드로 유지)
 - **생성자(`<init>`) 및 Getter/Setter 제외**: `toMethod`가 `<init>`인 생성자 호출(`new Foo()`, `this(...)`, `super(...)`, `Foo::new`)과 단순 Getter/Setter(명시적 getter/setter, Lombok `@Getter`/`@Setter`, Java `record` 접근자)는 추적에서 제외하되, `var v = new Foo(); v.run()` / `dto.getCustomer().verify()` 같은 후속 호출의 타입 추론은 유지
 - **단순명/FQN 클래스 지정 & 오버로드 선택(`1..n`)**: 클래스는 단순명 또는 FQN 지원, 오버로드 메소드는 클래스 내 선언 순서 기준 `overload.index = <번호>` 또는 `start.method = <이름>#<번호>`로 선택 가능
@@ -27,10 +27,10 @@ cp settings.ini.sample settings.ini
 
 ```ini
 [finder]
-# [필수] 분석할 Java 소스 루트 경로 (상대 경로는 settings.ini 기준)
+# [필수] 분석할 Java 소스 루트 경로 (컴마(,)로 다중 프로젝트 지정 가능, 상대 경로는 settings.ini 기준)
 source.root = src/main/java
 
-# [필수] 탐색 대상 패키지명 (하위 패키지 포함)
+# [필수] 탐색 대상 패키지명 (하위 패키지 포함, 컴마(,)로 다중 패키지 지정 가능)
 base.package = finder
 
 # [필수] 출발 클래스명 (단순명 또는 FQN)
@@ -98,7 +98,7 @@ scripts\test.bat
 
 - **열기**: `html/jsf.html` 또는 `html/jsf.min.html`을 브라우저에서 열고 생성된 JSON(`out.json` 등)을 파일 선택 또는 드래그&드롭으로 불러옵니다. (`file://` 로컬 실행 시에도 인라인 SVG 폴백으로 아이콘이 정상 표시됩니다.)
 - **주요 기능**:
-  - 상단 **Icicle / Flame Call Map (`<canvas>`)**: 블록 클릭(선택), 더블클릭(서브트리 줌인), 휠 스크롤, 호버 툴팁
+  - 상단 **Icicle / Flame Call Map (`<canvas>`)**: 블록 클릭(선택), 더블클릭(서브트리 줌인), **수평 확대/축소 슬라이더(`100% ~ 1200%`)**, 드래그 패닝, `Ctrl/Cmd+휠`(핀치 줌) 및 좌우/상하 스크롤, 호버 툴팁
   - 하단 좌측 **Call Hierarchy Tree**: 접기/펼치기, 실시간 검색, `get 숨기기` / `set 숨기기` 토글, **클래스 목록·메소드 목록 검색 가능 체크박스 콤보 필터**(빈도순 정렬·일괄 필터), "선택 경로만" 필터
   - 하단 우측 **Call Stack & Inspector**: 시작(Root) → 현재 노드까지의 호출 경로 표시 및 **현재노드 / 상위노드 / 하위노드** 복사 기능
   - **다크 / 라이트 테마 토글** (브라우저 `localStorage` 저장)

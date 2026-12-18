@@ -167,6 +167,17 @@
           </div>
           <div class="pane-actions">
             <div id="package-legend" class="pkg-chips"></div>
+            <span class="combo-divider" aria-hidden="true"></span>
+            <div class="zoom-control" aria-label="Icicle 맵 수평 확대/축소">
+              <button id="btn-zoom-out" class="icon-btn zoom-step-btn" type="button" title="축소">
+                <svg class="icon" aria-hidden="true"><use href="jsf.svg#icon-zoom-out"></use></svg>
+              </button>
+              <input id="icicle-zoom-slider" class="zoom-slider" type="range" min="0" max="100" step="1" value="0" aria-label="수평 확대 배율 (100% ~ 1200%)" />
+              <button id="btn-zoom-in" class="icon-btn zoom-step-btn" type="button" title="확대">
+                <svg class="icon" aria-hidden="true"><use href="jsf.svg#icon-zoom-in"></use></svg>
+              </button>
+              <button id="btn-zoom-label" class="zoom-percent mono" type="button" title="클릭하여 100%로 복원">100%</button>
+            </div>
             <button id="btn-zoom-reset" class="btn btn-sm hidden" type="button" title="전체 줌 복원">
               <svg class="icon" aria-hidden="true"><use href="jsf.svg#icon-zoom-reset"></use></svg>
               <span>전체 보기</span>

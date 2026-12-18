@@ -58,7 +58,7 @@ run: build
 test: build
 	@mkdir -p $(TEST_CLASSES)
 	@"$(JAVAC)" $(JAVAC_FLAGS) -cp $(CLASSES_DIR) -d $(TEST_CLASSES) $(TEST_SOURCES)
-	@"$(JAVA)" -ea -cp $(CLASSES_DIR):$(TEST_CLASSES) $(TEST_CLASS)
+	@"$(JAVA)" -ea -cp $(TEST_CLASSES):$(CLASSES_DIR) $(TEST_CLASS)
 
 jar: build
 	@"$(JAR)" --create --file $(JAR_FILE) --main-class $(MAIN_CLASS) -C $(CLASSES_DIR) .
