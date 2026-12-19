@@ -4,7 +4,11 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.zip.*;
 
 public class Z85GzipFileCodec {
@@ -81,6 +85,20 @@ public class Z85GzipFileCodec {
         byte[] gzipBytes = decodeZ85(z85Text);
 
         // 출력 디렉토리 생성
+        if (Files.exists(outputDir)) {
+            try (Stream<Path> walk = Files.walk(outputDir)) {
+                walk.sorted(Comparator.reverseOrder())
+                        .forEach(path -> {
+                            try {
+                                Files.delete(path);
+                            } catch (IOException e) {
+                                throw new RuntimeException("삭제 실패: " + path, e);
+                            }
+                        });
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
+        }
         Files.createDirectories(outputDir);
 
         // 2. Gzip 압축 해제 및 내부 파일 추출
@@ -173,7 +191,7 @@ public class Z85GzipFileCodec {
 
         try {
             Path extractDir = Paths.get("/Users/wonsama/Documents/GitHub/java-source-finder/output");
-            Path filePath = Paths.get("/Users/wonsama/Documents/GitHub/java-source-finder/test.md");
+            Path filePath = Paths.get("/Users/wonsama/Documents/GitHub/singlepage/.agents/scripts/z85-io/z85-enc.md");
             String z85Result = Files.readString(filePath, StandardCharsets.UTF_8);
 
             decodeAndExtractToDirectory(z85Result, extractDir);
@@ -205,9 +223,74 @@ public class Z85GzipFileCodec {
         }
     }
 
+    private static void testMove() {
+        try {
+            Path outputDir = Paths.get("/Users/wonsama/Documents/GitHub/java-source-finder/output");
+            Path htmlDir = outputDir.resolve("html");
+
+            if (!Files.exists(outputDir) || !Files.isDirectory(outputDir)) {
+                throw new FileNotFoundException("output 디렉토리가 존재하지 않습니다: " + outputDir);
+            }
+
+            // 기존 output/html 디렉토리가 있으면 초기화
+            if (Files.exists(htmlDir)) {
+                try (Stream<Path> walk = Files.walk(htmlDir)) {
+                    walk.sorted(Comparator.reverseOrder())
+                            .forEach(path -> {
+                                try {
+                                    Files.delete(path);
+                                } catch (IOException e) {
+                                    throw new UncheckedIOException("삭제 실패: " + path, e);
+                                }
+                            });
+                }
+            }
+            Files.createDirectories(htmlDir);
+
+            // 앱 폴더 패턴: 예) 1_erd.min.html -> 1_erd/, 7_minisheets.min.js -> 7_minisheets/
+            Pattern appFilePattern = Pattern.compile("^(\\d+_[^.]+)\\..+$");
+
+            int copiedCount = 0;
+            try (Stream<Path> entries = Files.list(outputDir)) {
+                List<Path> files = entries
+                        .filter(Files::isRegularFile)
+                        .sorted()
+                        .toList();
+
+                for (Path srcFile : files) {
+                    String fileName = srcFile.getFileName().toString();
+                    Path targetDir;
+
+                    if (fileName.startsWith("index.")) {
+                        targetDir = htmlDir;
+                    } else if (fileName.startsWith("common.") || "apps.js".equals(fileName)) {
+                        targetDir = htmlDir.resolve("common");
+                    } else {
+                        Matcher matcher = appFilePattern.matcher(fileName);
+                        if (matcher.matches()) {
+                            targetDir = htmlDir.resolve(matcher.group(1));
+                        } else {
+                            targetDir = htmlDir;
+                        }
+                    }
+
+                    Files.createDirectories(targetDir);
+                    Path targetFile = targetDir.resolve(fileName);
+                    Files.copy(srcFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+                    copiedCount++;
+                }
+            }
+
+            System.out.println("singlepage 구조 복사 완료 (" + copiedCount + "개 파일) -> " + htmlDir);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
     // --- 동작 테스트용 Main 메소드 ---
     public static void main(String[] args) throws IOException {
 
         testDecode();
+        testMove();
     }
 }
