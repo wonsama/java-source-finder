@@ -200,6 +200,7 @@ public class Z85GzipFileCodec {
         }
     }
 
+    @SuppressWarnings("unused")
     private static void testEncode() {
 
         try {
