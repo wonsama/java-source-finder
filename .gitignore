@@ -33,3 +33,5 @@ out.json
 
 output/*
 test.md
+scripts/z85-codec.config.json
+scripts/z85-io

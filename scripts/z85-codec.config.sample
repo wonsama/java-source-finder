@@ -1,0 +1,17 @@
+{
+    "set-mode": "compress | decompress",
+    "mode": "decompress",
+    "inputFiles": [],
+    "inputRootFolder": "../html/",
+    "excludes": [
+        ".DS_Store",
+        "Thumbs.db",
+        ".git",
+        "jsf.css",
+        "jsf.js",
+        "jsf.html",
+        "jsf.svg"
+    ],
+    "z85FilePath": "./z85-io/java.md",
+    "outputDir": "./z85-io/output"
+}
